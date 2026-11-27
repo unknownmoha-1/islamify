@@ -1,0 +1,120 @@
+// Talks to the Android shell (window.Android). In a normal browser it falls back to local storage
+// so the app can be previewed and still works (minus alarms).
+import { LS, bus } from './store.js';
+import { computeTimes } from './praytimes.js';
+
+const A = window.Android;
+export const isNative = !!A;
+
+window.__native = (type, data) => bus.emit('native:' + type, data);
+export const onNative = (type, f) => bus.on('native:' + type, f);
+
+const DEF = {
+  modes: [2, 0, 1, 1, 1, 1], adj: [0, 0, 0, 0, 0, 0], method: 0, asr: 0, jumMode: 2, jumPreMode: 2, jumPre: 60,
+  jumTime: '', lat: '', lng: '', place: '', hbCheck: 1, hbMorning: 1, hbEvening: 1, hbSleep: 1, hbHifz: 1,
+  hbKahf: 1, hbFast: 0, sleepTime: '22:30', hifzTime: '',
+};
+
+function range(from, days, fn) {
+  const out = {};
+  const d = new Date(from + 'T12:00:00');
+  for (let i = 0; i < days; i++) {
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    out[k] = fn(k);
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+
+// Web Speech fallback (desktop Chrome) so recitation can be tried in a browser too.
+let rec = null;
+function webSpeechStart(lang) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { window.__native('speech', { type: 'error', text: 'unavailable' }); return; }
+  rec = new SR();
+  rec.lang = lang; rec.continuous = true; rec.interimResults = true;
+  rec.onstart = () => window.__native('speech', { type: 'ready' });
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      window.__native('speech', { type: r.isFinal ? 'final' : 'partial', text: r[0].transcript });
+    }
+  };
+  rec.onerror = (e) => window.__native('speech', { type: 'error', text: e.error });
+  rec.onend = () => { if (rec) try { rec.start(); } catch { /* ignore */ } };
+  rec.start();
+}
+
+export const native = {
+  getSettings() { return A ? JSON.parse(A.getSettings()) : { ...DEF, ...LS.get('nat:settings', {}) }; },
+  setSettings(patch) {
+    if (A) A.setSettings(JSON.stringify(patch));
+    else LS.set('nat:settings', { ...LS.get('nat:settings', {}), ...patch });
+    bus.emit('settings');
+  },
+  getTimes(date) { return A ? JSON.parse(A.getTimes(date)) : computeTimes(date, this.getSettings()); },
+  getLog(from, days) {
+    if (A) return JSON.parse(A.getLog(from, days));
+    const all = LS.get('nat:log', {});
+    return range(from, days, (k) => all[k] || [0, 0, 0, 0, 0, 0]);
+  },
+  setLog(date, idx, status) {
+    if (A) A.setLog(date, idx, status);
+    else LS.update('nat:log', {}, (all) => { const v = all[date] || [0, 0, 0, 0, 0, 0]; v[idx] = status; all[date] = v; return all; });
+    bus.emit('log');
+  },
+  getDone(from, days) {
+    if (A) return JSON.parse(A.getDone(from, days));
+    const all = LS.get('nat:done', {});
+    return range(from, days, (k) => all[k] || {});
+  },
+  setDone(date, key, v = true) {
+    if (A) A.setDone(date, key, v);
+    else LS.update('nat:done', {}, (all) => { all[date] = { ...(all[date] || {}), [key]: v }; if (!v) delete all[date][key]; return all; });
+    bus.emit('done');
+  },
+  requestLocation() {
+    if (A) return A.requestLocation();
+    if (!navigator.geolocation) return window.__native('location', { error: 'unavailable' });
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const lat = p.coords.latitude.toFixed(4), lng = p.coords.longitude.toFixed(4);
+        this.setSettings({ lat, lng });
+        window.__native('location', { lat, lng, place: '' });
+      },
+      (e) => window.__native('location', { error: e.message }),
+      { enableHighAccuracy: false, timeout: 15000 },
+    );
+  },
+  health() {
+    return A ? JSON.parse(A.health()) : { notifications: false, exact: false, battery: false, fullscreen: false, location: !!this.getSettings().lat, mic: false, web: true };
+  },
+  openSystem(w) { A?.openSystem(w); },
+  requestPermission(w) {
+    if (A) return A.requestPermission(w);
+    if (w === 'location') this.requestLocation();
+    if (w === 'notifications' && window.Notification) Notification.requestPermission();
+  },
+  testAlarm(sec = 60) { A?.testAlarm(sec); },
+  startSpeech(lang = 'ar-SA') { if (A) A.startSpeech(lang); else webSpeechStart(lang); },
+  stopSpeech() {
+    if (A) return A.stopSpeech();
+    const r = rec; rec = null;
+    try { r?.stop(); } catch { /* ignore */ }
+    window.__native('speech', { type: 'end' });
+  },
+  vibrate(ms = 12) { if (A) A.vibrate(ms); else navigator.vibrate?.(ms); },
+  toast(s) { A?.toast(s); },
+  keepAwake(on) { A?.keepAwake(on); },
+  info() { return A ? JSON.parse(A.info()) : { nativeVersion: 0, webVersion: 0, base: location.origin }; },
+  checkUpdate() { if (A) A.checkUpdate(); else window.__native('updateStatus', { status: 'browser' }); },
+  setBars(color, light) { A?.setBars(color, light); },
+  insets() { return A ? JSON.parse(A.insets()) : { top: 0, bottom: 0 }; },
+  share(text) {
+    if (A) return A.share(text);
+    if (navigator.share) navigator.share({ text }).catch(() => {});
+    else navigator.clipboard?.writeText(text);
+  },
+  openUrl(u) { if (A) A.openUrl(u); else window.open(u, '_blank'); },
+  reload() { if (A) A.reload(); else location.reload(); },
+};

@@ -1,0 +1,4 @@
+*.keystore
+android/build/
+dist/
+node_modules/

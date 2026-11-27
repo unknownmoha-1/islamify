@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "base": "",
+  "notes": "Islamify 2.0",
+  "apkVersion": 2,
+  "apkPath": "apk/Islamify.apk",
+  "minNative": 2
+}
