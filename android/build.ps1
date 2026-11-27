@@ -23,7 +23,7 @@ Remove-Item -Recurse -Force "$out\assets\www\apk" -ErrorAction SilentlyContinue
 
 & "$bt\aapt2.exe" compile --dir "$root\res" -o "$out\res.zip"; Check "aapt2 compile"
 & "$bt\aapt2.exe" link -o "$out\base.apk" -I $jar --manifest "$root\AndroidManifest.xml" --java "$out\gen" `
-    -A "$out\assets" --min-sdk-version 26 --target-sdk-version 35 `
+    --min-sdk-version 26 --target-sdk-version 35 `
     --version-code $VersionCode --version-name $VersionName "$out\res.zip"; Check "aapt2 link"
 
 $srcs = (Get-ChildItem -Recurse "$root\src", "$out\gen" -Filter *.java).FullName
@@ -35,6 +35,12 @@ $classes = (Get-ChildItem -Recurse "$out\classes" -Filter *.class).FullName
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::Open("$out\base.apk", "Update")
 [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$out\dex\classes.dex", "classes.dex") | Out-Null
+# Add assets ourselves: aapt2 -A on Windows writes backslash entry names, which Android can't open
+$assetsRoot = (Resolve-Path "$out\assets").Path
+foreach ($f in Get-ChildItem -Recurse -File $assetsRoot) {
+    $name = "assets/" + $f.FullName.Substring($assetsRoot.Length + 1).Replace('\', '/')
+    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name) | Out-Null
+}
 $zip.Dispose()
 
 & "$bt\zipalign.exe" -f -p 4 "$out\base.apk" "$out\aligned.apk"; Check "zipalign"
