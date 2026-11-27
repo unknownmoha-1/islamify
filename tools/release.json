@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "base": "",
+  "base": "https://unknownmoha-1.github.io/islamify/",
   "notes": "Islamify 2.0",
   "apkVersion": 2,
   "apkPath": "apk/Islamify.apk",

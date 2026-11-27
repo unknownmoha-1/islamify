@@ -1,11 +1,11 @@
 {
  "version": 1,
- "base": "",
+ "base": "https://unknownmoha-1.github.io/islamify/",
  "notes": "Islamify 2.0",
  "apkVersion": 2,
  "apkPath": "apk/Islamify.apk",
  "minNative": 2,
- "built": "2026-11-27T17:34:41.906Z",
+ "built": "2026-11-27T19:18:54.700Z",
  "files": {
   "css/app.css": "3c7332ecd0f7ea7fb4d2f7e4a43d2f9487d890b3",
   "css/fonts.css": "764113067c754f93cddb84d85b2c6360de55474f",

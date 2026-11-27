@@ -19,6 +19,7 @@ New-Item -ItemType Directory -Force "$out\gen", "$out\classes", "$out\dex", "$ou
 # Fresh web manifest, then bundle the web app as assets/www
 & node "$proj\tools\manifest.mjs"; Check "web manifest"
 Copy-Item -Recurse "$proj\web" "$out\assets\www"
+Remove-Item -Recurse -Force "$out\assets\www\apk" -ErrorAction SilentlyContinue
 
 & "$bt\aapt2.exe" compile --dir "$root\res" -o "$out\res.zip"; Check "aapt2 compile"
 & "$bt\aapt2.exe" link -o "$out\base.apk" -I $jar --manifest "$root\AndroidManifest.xml" --java "$out\gen" `
