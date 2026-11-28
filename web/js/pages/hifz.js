@@ -3,7 +3,8 @@ import { native } from '../bridge.js';
 import { todayKey, bus, LS } from '../store.js';
 import { loadMeta, loadText, gOf, saOf, arNum } from '../quran-data.js';
 import { getH, saveH, PLANS, setPlan, todaySession, chunk, learn, grade, markKnown, stats, buildOrder } from '../hifz-core.js';
-import { reciteView } from '../recite.js';
+import { reciteView, mistakeLog } from '../recite.js';
+import { wbwSheet } from './quran.js';
 import { player } from '../audio.js';
 
 export default async function hifzHome(root) {
@@ -46,6 +47,7 @@ export default async function hifzHome(root) {
       ses.newItems.length || ses.reviews.length
         ? h('a', { class: 'btn primary block', href: '#/hifz/session' }, icon('play', 18), 'Start session')
         : h('a', { class: 'btn ghost block', href: '#/hifz/setup' }, 'Add more to memorize')),
+    weakCard(meta),
     h('section', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', null, 'How it works')),
       h('ol', { class: 'steps' },
@@ -56,6 +58,21 @@ export default async function hifzHome(root) {
         h('li', null, h('b', null, 'Review'), ' — ayahs come back on smart intervals (1, 3, 7, 15+ days) so they stay.'))),
     h('section', { class: 'card' }, h('h2', null, 'Plan progress'), surahRows),
   ));
+}
+
+function weakCard(meta) {
+  const weak = Object.entries(mistakeLog()).sort((a, b) => b[1].n - a[1].n || b[1].at - a[1].at).slice(0, 6);
+  if (!weak.length) return null;
+  return h('section', { class: 'card weak' },
+    h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Ayahs to strengthen'), h('small', { class: 'muted' }, 'Where the checker caught mistakes recently'))),
+    weak.map(([g, v]) => {
+      const { s, a } = saOf(Number(g));
+      return h('a', { class: 'hz-surah', href: `#/recite/${s}/${a}` },
+        h('span', { class: 'weak-n' }, v.n + '×'),
+        h('span', { class: 'grow' }, h('b', null, `${meta.surahs[s - 1].en} ${s}:${a}`), h('small', { class: 'muted' }, `${v.words.length} word${v.words.length === 1 ? '' : 's'} to fix`)),
+        icon('mic', 18, 'chev'));
+    }),
+    h('p', { class: 'hint' }, 'An ayah leaves this list after two clean recitations.'));
 }
 
 export async function hifzSetup(root) {
@@ -179,9 +196,10 @@ export async function hifzSession(root) {
     const view = await reciteView(gs.map(sa), {
       hidden: true,
       onComplete: (r) => {
-        const rec = r.accuracy >= 0.95 && !r.hinted ? 3 : r.accuracy >= 0.8 ? 2 : r.accuracy >= 0.55 ? 1 : 0;
+        const rec = r.accuracy >= 0.97 && !r.mistakes ? 3 : r.accuracy >= 0.85 && r.mistakes <= 1 ? 2 : r.accuracy >= 0.6 ? 1 : 0;
         gradeBox.replaceChildren(
-          h('div', { class: 'result' }, h('b', null, Math.round(r.accuracy * 100) + '%'), h('small', null, `${r.ok}/${r.total} words recited${r.hinted ? ` · ${r.hinted} hints` : ''}${r.skipped ? ` · ${r.skipped} missed` : ''}`)),
+          h('div', { class: 'result' }, h('b', null, Math.round(r.accuracy * 100) + '%'), h('small', null, `${r.ok + r.fixed}/${r.total} correct${r.wrong ? ` · ${r.wrong} wrong` : ''}${r.missed ? ` · ${r.missed} skipped` : ''}${r.hinted ? ` · ${r.hinted} hints` : ''}`)),
+          h('p', { class: 'muted xs center' }, 'Suggested grade is highlighted — be honest with yourself.'),
           h('div', { class: 'grade-btns' }, ['Again', 'Hard', 'Good', 'Easy'].map((l, q) => h('button', {
             class: 'gbtn g' + q + (q === rec ? ' rec' : ''), onclick: () => { gs.forEach((g) => grade(H, g, q)); results.reviewed += gs.length; haptic(15); next(); },
           }, l))));
@@ -208,7 +226,8 @@ export async function hifzSession(root) {
       const counter = h('small', { class: 'muted' }, 'Playing…');
       const play = () => player.play([g], { repeat: 3, onAyah: () => { reps++; counter.textContent = `Listening ${Math.min(reps, 3)} / 3`; }, onEnd: () => { counter.textContent = 'Listen again, or continue when ready'; }, onError: () => { counter.textContent = 'Audio needs internet — read the ayah carefully instead'; } });
       stage.replaceChildren(head, ayahBlock(g), h('p', { class: 'study-en' }, en[s - 1][a - 1]), counter,
-        h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: play }, icon('repeat', 16), 'Play again'), h('button', { class: 'btn primary', onclick: () => after('listen') }, 'Next: read along', icon('right', 16))));
+        h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: play }, icon('repeat', 16), 'Play again'), h('button', { class: 'btn ghost', onclick: () => wbwSheet(s, a, 'Understand each word') }, icon('search', 16), 'Word by word')),
+        h('button', { class: 'btn primary block', onclick: () => after('listen') }, 'Next: read along', icon('right', 16)));
       play();
     } else if (phase === 'read' || phase === 'memory' || phase === 'link') {
       const ayahs = phase === 'link' ? [sa(prevG), { s, a }] : [{ s, a }];
@@ -222,7 +241,7 @@ export async function hifzSession(root) {
               h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: () => go('read') }, 'Again'), h('button', { class: 'btn primary', onclick: () => after('read') }, 'From memory', icon('right', 16))));
           } else if (phase === 'memory') {
             doneBox.replaceChildren(
-              h('div', { class: 'result' }, h('b', null, Math.round(r.accuracy * 100) + '%'), h('small', null, good ? 'MashaAllah! You have it.' : 'Almost — practise once more.')),
+              h('div', { class: 'result' }, h('b', null, Math.round(r.accuracy * 100) + '%'), h('small', null, good && !r.mistakes ? 'MashaAllah! You have it.' : `${r.mistakes} mistake${r.mistakes === 1 ? '' : 's'} — tap the red words below, then try again.`)),
               h('div', { class: 'btn-row' },
                 h('button', { class: 'btn ghost', onclick: () => go('memory') }, icon('refresh', 16), 'Try again'),
                 h('button', { class: 'btn primary', onclick: () => { learn(H, g); results.learned++; celebrate(); after('memory'); } }, icon('check', 16), 'I\'ve got it')));
@@ -279,7 +298,7 @@ export async function recitePage(root, sP, aP) {
       onComplete: (r) => {
         const more = from + size <= sm.ayahs;
         resBox.replaceChildren(
-          h('div', { class: 'result' }, h('b', null, Math.round(r.accuracy * 100) + '%'), h('small', null, `${r.ok}/${r.total} words${r.skipped ? ` · ${r.skipped} missed` : ''}${r.hinted ? ` · ${r.hinted} hints` : ''}`)),
+          h('div', { class: 'result' }, h('b', null, Math.round(r.accuracy * 100) + '%'), h('small', null, `${r.ok + r.fixed}/${r.total} correct${r.wrong ? ` · ${r.wrong} wrong` : ''}${r.missed ? ` · ${r.missed} skipped` : ''}${r.near ? ` · ${r.near} unclear` : ''}`)),
           h('div', { class: 'btn-row' },
             h('button', { class: 'btn ghost', onclick: draw }, icon('refresh', 16), 'Again'),
             more ? h('button', { class: 'btn primary', onclick: () => { from += size; size = Math.min(5, sm.ayahs - from + 1); draw(); } }, 'Next ayahs', icon('right', 16))

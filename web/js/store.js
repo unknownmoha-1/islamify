@@ -34,7 +34,9 @@ export function fmtDur(ms, withSec = false) {
   return `${Math.max(m, 0)}m`;
 }
 
+const hShift = (d) => { const off = LS.get('hijri:offset', 0); if (!off) return d; const x = new Date(d); x.setDate(x.getDate() + off); return x; };
 export function hijri(d = new Date(), withYear = true) {
+  d = hShift(d);
   try {
     return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}) })
       .format(d).replace(' AH', '') + (withYear ? ' AH' : '');
@@ -42,6 +44,7 @@ export function hijri(d = new Date(), withYear = true) {
 }
 
 export function hijriMonth(d = new Date()) {
+  d = hShift(d);
   try { return Number(new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { month: 'numeric' }).format(d)); } catch { return 0; }
 }
 

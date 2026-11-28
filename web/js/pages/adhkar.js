@@ -1,7 +1,12 @@
 import { h, icon, toast, haptic, header, celebrate, segmented } from '../ui.js';
 import { native } from '../bridge.js';
-import { todayKey, LS } from '../store.js';
+import { todayKey, LS, bus } from '../store.js';
 import { CATEGORIES, ADHKAR } from '../adhkar-data.js';
+
+// "Essential" set: the core morning/evening adhkar (~3 minutes) so it's easy to never skip.
+const CORE = { morning: [0, 1, 2, 3, 4, 6, 10, 11], evening: [0, 1, 2, 3, 4, 6, 10, 11] };
+const modeOf = (cat) => (CORE[cat] ? LS.get('adhkar:mode', 'short') : 'full');
+const listOf = (cat) => { const full = ADHKAR[cat]; const idx = modeOf(cat) === 'short' ? CORE[cat] : full.map((_, i) => i); return idx.map((i) => ({ ...full[i], _i: i })); };
 import { loadText, loadMeta, arNum } from '../quran-data.js';
 
 export default function adhkarHome(root) {
@@ -16,14 +21,14 @@ export default function adhkarHome(root) {
     header('Adhkar', { back: false }),
     h('p', { class: 'lead' }, 'Remember Me; I will remember you. — 2:152'),
     h('div', { class: 'cat-grid' }, CATEGORIES.map((c) => {
-      const list = ADHKAR[c.id];
-      const p = prog[c.id] ? Object.values(prog[c.id]).length : 0;
+      const list = listOf(c.id);
+      const p = prog[c.id] ? list.filter((x) => (prog[c.id][x._i] || 0) >= x.n).length : 0;
       const isDone = c.habit ? !!done[c.habit] : p >= list.length;
       return h('a', { class: `cat tint-${c.tint}` + (c.id === suggested ? ' suggested' : '') + (isDone ? ' done' : ''), href: `#/adhkar/${c.id}` },
         h('div', { class: 'cat-ic' }, icon(c.icon, 22)),
         c.id === suggested && !isDone ? h('span', { class: 'cat-tag' }, 'Now') : null,
         isDone ? h('span', { class: 'cat-tag ok' }, icon('check', 12), 'Done') : null,
-        h('b', null, c.title), h('div', { class: 'arabic cat-ar' }, c.ar), h('small', null, `${list.length} adhkar · ${c.when}`));
+        h('b', null, c.title), h('div', { class: 'arabic cat-ar' }, c.ar), h('small', null, `${list.length} adhkar${CORE[c.id] ? (modeOf(c.id) === 'short' ? ' · ~3 min' : ' · full') : ''} · ${c.when}`));
     })),
     h('a', { class: 'card tasbih-cta', href: '#/tasbih' },
       h('div', { class: 'cat-ic' }, icon('beads', 24)),
@@ -35,13 +40,13 @@ export default function adhkarHome(root) {
 export async function adhkarSession(root, cat) {
   const c = CATEGORIES.find((x) => x.id === cat);
   if (!c) { location.replace('#/adhkar'); return; }
-  const list = ADHKAR[cat];
+  const list = listOf(cat);
   const needsQuran = list.some((x) => x.q || x.surah);
   const [uth, meta] = needsQuran ? await Promise.all([loadText('quran-uthmani'), loadMeta()]) : [null, null];
   const tk = todayKey();
   const store = LS.get('adhkar:' + tk, {});
   const prog = store[cat] || {};
-  const counts = list.map((x, i) => prog[i] || 0);
+  const counts = list.map((x) => prog[x._i] || 0);
   let finishedOnce = list.every((x, i) => counts[i] >= x.n);
 
   const bar = h('div', { class: 'ses-progress' }, h('i'));
@@ -76,7 +81,7 @@ export async function adhkarSession(root, cat) {
       if (counts[i] >= item.n) return;
       counts[i]++;
       haptic(counts[i] >= item.n ? 25 : 8);
-      prog[i] = counts[i];
+      prog[item._i] = counts[i];
       store[cat] = prog;
       LS.set('adhkar:' + tk, store);
       paint();
@@ -116,10 +121,11 @@ export async function adhkarSession(root, cat) {
       }, icon('refresh', 20))),
     bar,
     h('div', { class: 'arabic page-ar' }, c.ar),
+    CORE[cat] ? h('div', { class: 'adhkar-mode' }, segmented([['short', 'Essential · ~3 min'], ['full', `Complete · ${ADHKAR[cat].length}`]], modeOf(cat), (v) => { LS.set('adhkar:mode', v); bus.emit('rerender'); })) : null,
     cards,
     h('button', {
       class: 'btn primary block', onclick: () => {
-        list.forEach((x, i) => { counts[i] = x.n; prog[i] = x.n; });
+        list.forEach((x, i) => { counts[i] = x.n; prog[x._i] = x.n; });
         store[cat] = prog; LS.set('adhkar:' + tk, store);
         cards.forEach((cd) => { cd.classList.add('complete'); cd.style.setProperty('--fill', 1); cd.querySelector('.dk-count').replaceChildren(icon('check', 16)); });
         update();

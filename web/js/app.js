@@ -8,7 +8,13 @@ import prayer, { prayerSettings } from './pages/prayer.js';
 import quranHome, { reader } from './pages/quran.js';
 import hifzHome, { hifzSetup, hifzSession, recitePage } from './pages/hifz.js';
 import adhkarHome, { adhkarSession, tasbih } from './pages/adhkar.js';
-import more, { reminders, appearance, about, qibla, welcome } from './pages/more.js';
+import more, { reminders, appearance, about, qibla, welcome, backupPage } from './pages/more.js';
+import fastingPage from './pages/fasting.js';
+import reportPage from './pages/report.js';
+import askPage from './pages/ask.js';
+import learnHome, { learnTopic } from './pages/learn.js';
+import { syncFastDays } from './fasting.js';
+import { autoBackup } from './backup.js';
 
 const ROUTES = [
   [/^\/?$/, today, 'home'],
@@ -29,6 +35,12 @@ const ROUTES = [
   [/^\/settings\/appearance$/, appearance, 'more'],
   [/^\/settings\/about$/, about, 'more'],
   [/^\/welcome$/, welcome, 'none', 'immersive'],
+  [/^\/fasting$/, fastingPage, 'more'],
+  [/^\/report$/, reportPage, 'home'],
+  [/^\/ask(?:\/(.+))?$/, askPage, 'more', 'immersive'],
+  [/^\/learn$/, learnHome, 'more'],
+  [/^\/learn\/([\w-]+)$/, learnTopic, 'more'],
+  [/^\/settings\/backup$/, backupPage, 'more'],
 ];
 
 const TABS = [
@@ -86,7 +98,17 @@ onNative('update', (d) => {
   else setTimeout(() => native.reload(), 1800);
 });
 onNative('apkUpdate', (d) => LS.set('apkUpdate', d));
+// Follow the user when they travel: quietly re-check location (max every 3 hours)
+function followLocation() {
+  if (!profile().onboarded || Date.now() - LS.get('loc:checked', 0) < 3 * 3600e3) return;
+  LS.set('loc:checked', Date.now());
+  native.refreshLocation();
+}
+onNative('location', (d) => {
+  if (d?.moved) { LS.set('loc:moved', { place: d.place, at: Date.now() }); clearCache(); syncFastDays(); render(); }
+});
 onNative('resume', () => {
+  followLocation();
   clearCache();
   const path = (location.hash || '#/').slice(1);
   if (path === '/' || path === '' || path === '/prayer') render();
@@ -99,3 +121,10 @@ window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change'
 applyTheme();
 if (!isNative) document.body.classList.add('web');
 render();
+// Daily housekeeping (after first paint)
+setTimeout(() => {
+  try { followLocation(); } catch (e) { console.error(e); }
+  try { if (LS.get('fast:synced') !== new Date().toDateString()) { syncFastDays(); LS.set('fast:synced', new Date().toDateString()); } } catch (e) { console.error(e); }
+  try { autoBackup(); } catch (e) { console.error(e); }
+  native.updateWidget();
+}, 1500);

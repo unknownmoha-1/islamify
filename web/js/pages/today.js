@@ -6,6 +6,8 @@ import { heroSVG, phaseFor } from '../scene.js';
 import { reminderFor } from '../content.js';
 import { getH, todaySession, stats as hifzStats } from '../hifz-core.js';
 import { readToday } from '../quran-data.js';
+import { isFastDay, isRamadan, sunnahFor, togglePlan, logFast, fastLog, ramadanInfo, hijriLabel, syncFastDays } from '../fasting.js';
+import { reportCard } from '../report.js';
 
 export function statusSheet(key, i, d, after) {
   sheet((close) => {
@@ -47,7 +49,10 @@ export default function today(root) {
   const hs = todaySession(H);
   const hst = hifzStats(H);
   const readCount = readToday().length;
-  const goal = p.quranGoal || 10;
+  const fastingToday = isFastDay(tk);
+  const ram = ramadanInfo(tk);
+  const fl = fastLog();
+  const goal = isRamadan(tk) && LS.get('fast:khatm', true) ? Math.max(p.quranGoal || 10, 210) : (p.quranGoal || 10);
 
   // ---------- Hero ----------
   const now = Date.now();
@@ -68,10 +73,11 @@ export default function today(root) {
     h('div', { class: 'hero-top' },
       h('div', null,
         h('div', { class: 'hero-greet' }, `${greeting()}${p.name ? ', ' + p.name : ''}`),
-        h('div', { class: 'hero-date' }, `${hijri()} · ${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })}`)),
+        h('div', { class: 'hero-date' }, `${hijriLabel(tk)} · ${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })}`)),
       h('a', { class: 'icon-btn glass', href: '#/more' }, icon('settings', 20))),
     h('div', { class: 'hero-mid' }, h('div', { class: 'hero-label' }, 'Next prayer'), nextName, nextTime, countdown,
-      h('div', { class: 'hero-place' }, icon('pin', 13), s.place || `${s.lat}, ${s.lng}`)),
+      h('div', { class: 'hero-place' }, icon('pin', 13), s.place || `${s.lat}, ${s.lng}`,
+        ram.now ? h('span', { class: 'hero-chip' }, `Ramadan · day ${ram.day}`) : ram.startsIn && ram.startsIn <= 40 ? h('a', { class: 'hero-chip', href: '#/fasting' }, `Ramadan in ${ram.startsIn} days`) : null)),
     dots));
 
   function tick() {
@@ -105,6 +111,19 @@ export default function today(root) {
         ]);
       }
     }
+    // 1b. Fasting today: count down to iftar / log the fast
+    if (fastingToday && !fl[tk]) {
+      const iftar = T.times[4];
+      if (now < iftar) {
+        const left = iftar - now;
+        if (left < 90 * 60000) return card('gold', 'moon', `Iftar in ${fmtDur(left)}`, `Maghrib at ${fmtTime(iftar)}. Make lots of du'a now — the fasting person's du'a is not rejected.`, [
+          h('a', { class: 'btn ghost sm', href: '#/adhkar/daily' }, "Iftar du'a")]);
+      } else {
+        return card('gold', 'moon', 'Did you complete your fast?', 'May Allah accept it. Log it to keep your fasting record.', [
+          h('button', { class: 'btn primary sm', onclick: () => { logFast(tk, 1); celebrate('Fast logged — may Allah accept it'); rerender(); } }, icon('check', 16), 'Yes, fasted'),
+          h('button', { class: 'btn ghost sm', onclick: () => { logFast(tk, 2); toast('Logged — make it up later if it was obligatory'); rerender(); } }, "I didn't")]);
+      }
+    }
     // 2. Earlier prayer today unlogged
     for (const i of FIVE) {
       const t = timeOf(T, i);
@@ -130,6 +149,12 @@ export default function today(root) {
     }
     if (now > T.times[3] && !todayDone.evening && hr < 23) {
       return card('violet', 'moon', 'Evening adhkar', 'Protection until the morning — take 5 minutes.', [h('a', { class: 'btn primary sm', href: '#/adhkar/evening' }, 'Start')]);
+    }
+    const tmr = addDays(tk, 1), why = sunnahFor(tmr);
+    if (hr >= 12 && why.length && why[0] !== 'haram' && !isFastDay(tmr) && !LS.get('fast:asked:' + tmr)) {
+      return card('blue', 'moon', `Fast tomorrow? (${why[0]})`, "Plan it and Islamify will wake you for suhoor and tell you when it's iftar.", [
+        h('button', { class: 'btn primary sm', onclick: () => { togglePlan(tmr, true); LS.set('fast:asked:' + tmr, 1); toast('Planned — suhoor alarm set in shaa Allah'); rerender(); } }, 'Plan the fast'),
+        h('button', { class: 'btn ghost sm', onclick: () => { LS.set('fast:asked:' + tmr, 1); rerender(); } }, 'Not this time')]);
     }
     if (readCount < goal) {
       return card('green', 'book', 'Today\'s Qur\'an', `${readCount}/${goal} ayahs read today. Small and steady is beloved to Allah.`, [h('a', { class: 'btn primary sm', href: '#/quran' }, 'Continue reading')]);
@@ -164,26 +189,28 @@ export default function today(root) {
       h('span', { class: 'path-t' }, h('b', null, x.title), h('small', null, x.sub)),
       icon('right', 18, 'chev')))));
 
-  // ---------- Streaks ----------
+  // ---------- Streaks (one compact strip) ----------
   const pStreak = prayerStreak(log);
   let aStreak = 0;
   for (let k = todayDone.morning || todayDone.evening ? tk : addDays(tk, -1); done[k] && (done[k].morning || done[k].evening); k = addDays(k, -1)) aStreak++;
-  const streaks = h('section', { class: 'streaks' },
-    streakCard('flame', pStreak, 'Prayer streak', 'days with all 5', 'em'),
-    streakCard('brain', hst.streak, 'Hifz streak', `${hst.memorized} ayahs memorized`, 'gold'),
-    streakCard('sparkle', aStreak, 'Adhkar streak', 'days in a row', 'violet'));
+  const streaks = h('a', { class: 'streak-strip', href: '#/report' },
+    h('span', { class: 'ss em' }, icon('flame', 16), h('b', null, pStreak), h('small', null, 'prayer')),
+    h('span', { class: 'ss gold' }, icon('brain', 16), h('b', null, hst.streak), h('small', null, 'hifz')),
+    h('span', { class: 'ss violet' }, icon('sparkle', 16), h('b', null, aStreak), h('small', null, 'adhkar')),
+    h('span', { class: 'ss-more' }, 'Week', icon('right', 14)));
 
-  // ---------- Week ----------
-  const week = h('section', { class: 'card' },
-    h('div', { class: 'card-head' }, h('h2', null, 'This week'), h('a', { class: 'link', href: '#/prayer' }, 'Details')),
-    h('div', { class: 'week' }, Array.from({ length: 7 }, (_, n) => {
-      const k = addDays(tk, n - 6);
-      const l = log[k] || [];
-      const dd = new Date(k + 'T12:00');
-      return h('div', { class: 'wk-col' + (k === tk ? ' today' : '') },
-        h('small', null, dd.toLocaleDateString([], { weekday: 'narrow' })),
-        FIVE.map((i) => h('i', { class: 'wk-dot ' + STATUS[l[i] || 0].cls })));
-    })));
+  // ---------- Weekly report (Friday & Saturday) ----------
+  const wd = new Date().getDay();
+  const weekId = addDays(tk, -((wd + 2) % 7));
+  const report = (wd === 5 || wd === 6) && LS.get('report:seen') !== weekId
+    ? reportCard(() => { LS.set('report:seen', weekId); rerender(); }) : null;
+
+  // ---------- Location moved ----------
+  const moved = LS.get('loc:moved', null);
+  const movedBanner = moved && Date.now() - moved.at < 12 * 3600e3
+    ? h('section', { class: 'card banner info' }, icon('pin', 18), h('div', { class: 'grow' }, h('b', null, `Prayer times updated for ${moved.place || 'your new location'}`), h('small', { class: 'muted' }, 'Islamify follows you when you travel.')),
+      h('button', { class: 'icon-btn ghost', onclick: () => { LS.set('loc:moved', null); rerender(); } }, icon('x', 16)))
+    : null;
 
   // ---------- Reminder ----------
   const r = reminderFor();
@@ -199,7 +226,7 @@ export default function today(root) {
       h('button', { class: 'btn primary sm', onclick: () => native.openUrl(apk.url) }, icon('download', 16), 'Download'))
     : null;
 
-  root.append(h('div', { class: 'page today' }, hero, h('div', { class: 'stack' }, apkBanner, coach, pathCard, streaks, reminder, week)));
+  root.append(h('div', { class: 'page today' }, hero, h('div', { class: 'stack' }, apkBanner, movedBanner, coach, pathCard, streaks, report, reminder)));
 
   function rerender() { bus.emit('rerender'); }
   const off1 = onNative('log', rerender);

@@ -27,7 +27,7 @@ public class AlarmService extends Service {
     private Vibrator vib;
     private PowerManager.WakeLock wl;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private String label = "Prayer time", sub = "";
+    private String label = "Prayer time", sub = "", sound = "prayer";
 
     @Override
     public IBinder onBind(Intent i) { return null; }
@@ -41,6 +41,7 @@ public class AlarmService extends Service {
         if (i != null) {
             if (i.getStringExtra("label") != null) label = i.getStringExtra("label");
             if (i.getStringExtra("sub") != null) sub = i.getStringExtra("sub");
+            sound = i.getStringExtra("sound") == null ? "prayer" : i.getStringExtra("sound");
         }
         Notif.ensure(this);
 
@@ -52,7 +53,7 @@ public class AlarmService extends Service {
                 new Intent(this, AlarmService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent snoozePi = PendingIntent.getBroadcast(this, 13,
                 new Intent(this, AlarmReceiver.class).setAction(AlarmReceiver.ACTION_SNOOZE)
-                        .putExtra("label", label).putExtra("sub", sub),
+                        .putExtra("label", label).putExtra("sub", sub).putExtra("sound", sound),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         Notification n = new Notification.Builder(this, Notif.CH_ALARM)
@@ -106,7 +107,9 @@ public class AlarmService extends Service {
         } catch (Exception ignored) {
         }
 
+        String chosen = Prefs.sound(Prefs.get(this), sound);
         Uri[] uris = {
+                chosen == null ? null : Uri.parse(chosen),
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)

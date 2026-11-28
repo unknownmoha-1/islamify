@@ -44,8 +44,8 @@ export function windows(now = Date.now()) {
   return { current, next: upcoming, today: T, seq };
 }
 
-export function logRange(days = 60) {
-  const from = addDays(todayKey(), -(days - 1));
+export function logRange(days = 60, end = todayKey()) {
+  const from = addDays(end, -(days - 1));
   return native.getLog(from, days);
 }
 

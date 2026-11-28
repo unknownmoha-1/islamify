@@ -20,6 +20,16 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -30,7 +40,13 @@ import android.widget.FrameLayout;
 
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
@@ -43,7 +59,8 @@ import java.util.Map;
 public class MainActivity extends Activity {
     static final String HOST = "app.islamify.local";
     static final String ORIGIN = "https://" + HOST + "/";
-    static final int REQ_GENERAL = 1, REQ_LOCATION = 2, REQ_MIC = 5;
+    static final int REQ_GENERAL = 1, REQ_LOCATION = 2, REQ_MIC = 5, REQ_WEB_MIC = 6;
+    static final int PICK_FILE = 20, PICK_SOUND = 21, PICK_SOUND_FILE = 22;
 
     private static WeakReference<MainActivity> current;
 
@@ -55,6 +72,8 @@ public class MainActivity extends Activity {
     private LocationManager lm;
     private LocationListener ll;
     private boolean lightBars;
+    private PermissionRequest pendingWebPerm;
+    private String pendingSoundKind = "prayer";
 
     /** Send an event to the web app: window.__native(type, data). Safe from any thread. */
     static void emit(String type, String json) {
@@ -115,7 +134,23 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            // Lets the web app record audio (AI deep recitation check) once the app has mic permission.
+            @Override
+            public void onPermissionRequest(PermissionRequest r) {
+                runOnUiThread(() -> {
+                    boolean audio = false;
+                    for (String res : r.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) audio = true;
+                    if (!audio || !HOST.equals(r.getOrigin().getHost())) { r.deny(); return; }
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                    } else {
+                        pendingWebPerm = r;
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_WEB_MIC);
+                    }
+                });
+            }
+        });
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         // Edge-to-edge: the web app draws behind the status bar; we pass the inset to CSS.
@@ -195,6 +230,142 @@ public class MainActivity extends Activity {
         });
     }
 
+    // ---------------- files ----------------
+
+    /** Writes Downloads/Islamify/<name>, replacing an existing file of that name. */
+    boolean saveFile(String name, String text) {
+        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentResolver cr = getContentResolver();
+                Uri coll = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                String rel = Environment.DIRECTORY_DOWNLOADS + "/Islamify/";
+                Uri target = null;
+                try (Cursor c = cr.query(coll, new String[]{MediaStore.MediaColumns._ID},
+                        MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                        new String[]{name, rel}, null)) {
+                    if (c != null && c.moveToFirst()) target = ContentUris.withAppendedId(coll, c.getLong(0));
+                }
+                if (target == null) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, rel);
+                    target = cr.insert(coll, v);
+                }
+                if (target == null) return false;
+                try (OutputStream o = cr.openOutputStream(target, "wt")) { o.write(data); }
+            } else {
+                File dir = new File(getExternalFilesDir(null), "Islamify");
+                if (!dir.exists() && !dir.mkdirs()) return false;
+                try (OutputStream o = new FileOutputStream(new File(dir, name))) { o.write(data); }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    void pickFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try { startActivityForResult(i, PICK_FILE); } catch (Exception e) { emit("file", "{\"error\":\"no-picker\"}"); }
+    }
+
+    /** spec: "prayer" | "suhoor"; suffix ":file" picks an audio file (e.g. an adhan mp3), ":reset" restores the default. */
+    void pickAlarmSound(String spec) {
+        String kind = spec == null ? "prayer" : spec.split(":")[0];
+        pendingSoundKind = kind.isEmpty() ? "prayer" : kind;
+        if (spec != null && spec.endsWith(":reset")) {
+            p.edit().remove("sound:" + pendingSoundKind).apply();
+            emitSound();
+            return;
+        }
+        try {
+            if (spec != null && spec.endsWith(":file")) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), PICK_SOUND_FILE);
+            } else {
+                String cur = p.getString("sound:" + pendingSoundKind, "");
+                Intent i = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM | RingtoneManager.TYPE_RINGTONE)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "suhoor".equals(pendingSoundKind) ? "Suhoor alarm sound" : "Prayer alarm sound")
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, cur.isEmpty() ? RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) : Uri.parse(cur));
+                startActivityForResult(i, PICK_SOUND);
+            }
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "No sound picker on this phone", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    String soundName(String kind) {
+        String u = p.getString("sound:" + kind, "");
+        if (u.isEmpty()) return "";
+        Uri uri = Uri.parse(u);
+        if (DocumentsContractHelper.isDocument(uri)) {
+            try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0).replaceAll("\\.[^.]+$", "");
+            } catch (Exception ignored) { }
+        }
+        try {
+            Ringtone r = RingtoneManager.getRingtone(this, uri);
+            if (r != null) return r.getTitle(this);
+        } catch (Exception ignored) { }
+        return "Custom sound";
+    }
+
+    private static final class DocumentsContractHelper {
+        static boolean isDocument(Uri u) { return u.toString().contains("/document/"); }
+    }
+
+    private void emitSound() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("kind", pendingSoundKind);
+            o.put("name", soundName(pendingSoundKind));
+            emit("alarmSound", o.toString());
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == PICK_FILE) {
+            if (res != RESULT_OK || data == null || data.getData() == null) { emit("file", "{\"error\":\"cancelled\"}"); return; }
+            Uri u = data.getData();
+            new Thread(() -> {
+                try (InputStream in = getContentResolver().openInputStream(u);
+                     BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    char[] buf = new char[8192];
+                    int n;
+                    while ((n = r.read(buf)) > 0) {
+                        sb.append(buf, 0, n);
+                        if (sb.length() > 20_000_000) throw new IOException("too big");
+                    }
+                    JSONObject o = new JSONObject();
+                    o.put("text", sb.toString());
+                    emit("file", o.toString());
+                } catch (Exception e) {
+                    emit("file", "{\"error\":\"read\"}");
+                }
+            }).start();
+        } else if (req == PICK_SOUND) {
+            if (res != RESULT_OK || data == null) return;
+            Uri u = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+            if (u == null || RingtoneManager.isDefault(u)) p.edit().remove("sound:" + pendingSoundKind).apply();
+            else p.edit().putString("sound:" + pendingSoundKind, u.toString()).apply();
+            emitSound();
+        } else if (req == PICK_SOUND_FILE) {
+            if (res != RESULT_OK || data == null || data.getData() == null) return;
+            Uri u = data.getData();
+            try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) { }
+            p.edit().putString("sound:" + pendingSoundKind, u.toString()).apply();
+            emitSound();
+        }
+    }
+
     // ---------------- called from Bridge ----------------
 
     void setBars(String color, boolean lightIcons) {
@@ -265,6 +436,12 @@ public class MainActivity extends Activity {
             emit("permission", "{\"which\":\"" + which + "\",\"granted\":" + g + "}");
         }
         if (code == REQ_LOCATION && hasLocPerm()) fetchLocation();
+        if (code == REQ_WEB_MIC && pendingWebPerm != null) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                pendingWebPerm.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            else pendingWebPerm.deny();
+            pendingWebPerm = null;
+        }
         if (code == REQ_MIC && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 && speech.pendingLang != null) {
             String l = speech.pendingLang;
@@ -311,14 +488,24 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void setLocation(Location l) {
+    private void setLocation(Location l) { setLocation(l, false); }
+
+    /** quiet = background follow: only update when the user really moved (> 20 km). */
+    private void setLocation(Location l, boolean quiet) {
         final String la = String.format(Locale.US, "%.4f", l.getLatitude());
         final String lo = String.format(Locale.US, "%.4f", l.getLongitude());
+        boolean had = Prefs.hasLocation(p);
+        float[] dist = new float[1];
+        if (had) Location.distanceBetween(Prefs.num(p, "lat"), Prefs.num(p, "lng"), l.getLatitude(), l.getLongitude(), dist);
+        final boolean moved = had && dist[0] > 20000;
+        if (quiet && had && !moved) return;
         boolean changed = !la.equals(Prefs.s(p, "lat")) || !lo.equals(Prefs.s(p, "lng"));
-        p.edit().putString("lat", la).putString("lng", lo).apply();
+        SharedPreferences.Editor ed = p.edit().putString("lat", la).putString("lng", lo);
+        if (moved) ed.putString("place", "");
+        ed.apply();
         Scheduler.scheduleAll(this);
-        emitLocation();
-        if (changed || Prefs.s(p, "place").isEmpty()) {
+        if (!moved) emitLocation(false);
+        if (moved || changed || Prefs.s(p, "place").isEmpty()) {
             final double a = l.getLatitude(), o = l.getLongitude();
             new Thread(() -> {
                 try {
@@ -331,17 +518,42 @@ public class MainActivity extends Activity {
                         if (place == null) place = "";
                         if (ad.getCountryName() != null) place = place.isEmpty() ? ad.getCountryName() : place + ", " + ad.getCountryName();
                         p.edit().putString("place", place).apply();
-                        emitLocation();
                     }
                 } catch (Exception ignored) {
                 }
+                Widget.refresh(this);
+                emitLocation(moved);
             }).start();
         }
     }
 
-    private void emitLocation() {
+    /** Background location follow: no prompts, last-known fix or one quick network fix. */
+    void refreshLocation() {
+        if (!hasLocPerm()) return;
+        try {
+            LocationManager m = getSystemService(LocationManager.class);
+            Location best = null;
+            for (String pr : m.getProviders(true)) {
+                Location l = m.getLastKnownLocation(pr);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            }
+            if (best != null && System.currentTimeMillis() - best.getTime() < 6 * 3600000L) { setLocation(best, true); return; }
+            if (m.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                m.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0, 0, new LocationListener() {
+                    @Override public void onLocationChanged(Location l) { m.removeUpdates(this); setLocation(l, true); }
+                    @Override public void onProviderEnabled(String s) { }
+                    @Override public void onProviderDisabled(String s) { }
+                    @Override public void onStatusChanged(String s, int st, Bundle b) { }
+                }, Looper.getMainLooper());
+            } else if (best != null) setLocation(best, true);
+        } catch (SecurityException ignored) {
+        }
+    }
+
+    private void emitLocation(boolean moved) {
         try {
             JSONObject o = new JSONObject();
+            if (moved) o.put("moved", true);
             o.put("lat", Prefs.s(p, "lat"));
             o.put("lng", Prefs.s(p, "lng"));
             o.put("place", Prefs.s(p, "place"));

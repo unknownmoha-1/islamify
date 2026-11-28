@@ -19,10 +19,11 @@ final class Prefs {
     static final int[] DEF_MODE = {2, 0, 1, 1, 1, 1};
 
     static final String[] INT_KEYS = {"method", "asr", "jumMode", "jumPreMode", "jumPre",
-            "hbCheck", "hbMorning", "hbEvening", "hbSleep", "hbHifz", "hbKahf", "hbFast"};
-    static final int[] INT_DEFS = {0, 0, 2, 2, 60, 1, 1, 1, 1, 1, 1, 0};
-    static final String[] STR_KEYS = {"jumTime", "lat", "lng", "place", "sleepTime", "hifzTime"};
-    static final String[] STR_DEFS = {"", "", "", "", "22:30", ""};
+            "hbCheck", "hbMorning", "hbEvening", "hbSleep", "hbHifz", "hbKahf", "hbFast",
+            "suhoorMode", "suhoorMin", "iftarAlert"};
+    static final int[] INT_DEFS = {0, 0, 2, 2, 60, 1, 1, 1, 1, 1, 1, 0, 2, 45, 1};
+    static final String[] STR_KEYS = {"jumTime", "lat", "lng", "place", "sleepTime", "hifzTime", "fastDays"};
+    static final String[] STR_DEFS = {"", "", "", "", "22:30", "", ""};
     static final String[] HABITS = {"morning", "evening", "sleep", "hifz", "quran", "kahf", "fast"};
 
     static SharedPreferences get(Context c) {
@@ -41,6 +42,18 @@ final class Prefs {
 
     static int mode(SharedPreferences p, int i) {
         return p.getInt("mode" + i, DEF_MODE[i]);
+    }
+
+    static boolean isFastDay(SharedPreferences p, String dateKey) {
+        String f = s(p, "fastDays");
+        return !f.isEmpty() && ("," + f + ",").contains("," + dateKey + ",");
+    }
+
+    /** Chosen alarm sound for a kind ("prayer" or "suhoor"), or null for the system default. */
+    static String sound(SharedPreferences p, String kind) {
+        String u = p.getString("sound:" + kind, "");
+        if (u.isEmpty() && !"prayer".equals(kind)) u = p.getString("sound:prayer", "");
+        return u.isEmpty() ? null : u;
     }
 
     static boolean hasLocation(SharedPreferences p) {

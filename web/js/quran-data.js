@@ -34,17 +34,58 @@ export function juzOf(s, a) {
   return j + 1;
 }
 
+// Audio from everyayah.com (CORS-enabled, so surahs can be saved for offline listening).
 export const RECITERS = [
-  { id: 'ar.alafasy', name: 'Mishary Alafasy', kbps: 128 },
-  { id: 'ar.husary', name: 'Mahmoud Khalil Al-Husary', kbps: 128 },
-  { id: 'ar.minshawi', name: 'Muhammad Al-Minshawi', kbps: 128 },
-  { id: 'ar.abdurrahmaansudais', name: 'Abdurrahman As-Sudais', kbps: 64 },
-  { id: 'ar.mahermuaiqly', name: 'Maher Al-Muaiqly', kbps: 128 },
+  { id: 'ar.alafasy', name: 'Mishary Alafasy', dir: 'Alafasy_128kbps' },
+  { id: 'ar.husary', name: 'Mahmoud Khalil Al-Husary', dir: 'Husary_128kbps' },
+  { id: 'ar.minshawi', name: 'Muhammad Al-Minshawi', dir: 'Minshawy_Murattal_128kbps' },
+  { id: 'ar.abdurrahmaansudais', name: 'Abdurrahman As-Sudais', dir: 'Abdurrahmaan_As-Sudais_192kbps' },
+  { id: 'ar.mahermuaiqly', name: 'Maher Al-Muaiqly', dir: 'MaherAlMuaiqly128kbps' },
+  { id: 'ar.abdulbasit', name: 'Abdul Basit (Murattal)', dir: 'Abdul_Basit_Murattal_192kbps' },
+  { id: 'ar.shuraym', name: 'Saud Ash-Shuraym', dir: 'Saood_ash-Shuraym_128kbps' },
+  { id: 'ar.dossari', name: 'Yasser Ad-Dossari', dir: 'Yasser_Ad-Dussary_128kbps' },
 ];
+const p3 = (n) => String(n).padStart(3, '0');
 export const audioUrl = (rec, g) => {
   const r = RECITERS.find((x) => x.id === rec) || RECITERS[0];
-  return `https://cdn.islamic.network/quran/audio/${r.kbps}/${r.id}/${g}.mp3`;
+  const { s, a } = saOf(g);
+  return `https://everyayah.com/data/${r.dir}/${p3(s)}${p3(a)}.mp3`;
 };
+
+// ---- Offline audio (Cache Storage) ----
+const AUDIO_CACHE = 'quran-audio-v1';
+export async function cachedAudio(url) {
+  try { const c = await caches.open(AUDIO_CACHE); const r = await c.match(url); return r ? URL.createObjectURL(await r.blob()) : null; } catch { return null; }
+}
+export const offlineSurahs = () => LS.get('audio:offline', {}); // { "rec|s": true }
+export async function downloadSurah(rec, s, onProgress) {
+  const m = meta.surahs[s - 1];
+  const c = await caches.open(AUDIO_CACHE);
+  const gs = [];
+  if (s !== 1 && s !== 9) gs.push(1); // basmala
+  for (let a = 1; a <= m.ayahs; a++) gs.push(m.start + a - 1);
+  let done = 0;
+  const queue = gs.slice();
+  async function worker() {
+    while (queue.length) {
+      const g = queue.shift(), url = audioUrl(rec, g);
+      if (!(await c.match(url))) {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('Download failed (' + r.status + ')');
+        await c.put(url, r);
+      }
+      onProgress?.(++done, gs.length);
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  LS.update('audio:offline', {}, (o) => { o[rec + '|' + s] = true; return o; });
+}
+export async function deleteSurahAudio(rec, s) {
+  const m = meta.surahs[s - 1];
+  const c = await caches.open(AUDIO_CACHE);
+  for (let a = 1; a <= m.ayahs; a++) await c.delete(audioUrl(rec, m.start + a - 1));
+  LS.update('audio:offline', {}, (o) => { delete o[rec + '|' + s]; return o; });
+}
 
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 export const arNum = (n) => String(n).replace(/\d/g, (d) => AR_DIGITS[d]);

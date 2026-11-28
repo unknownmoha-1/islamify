@@ -1,14 +1,20 @@
 // Single shared recitation player: queue of ayahs, per-ayah repeat, loop.
-import { audioUrl } from './quran-data.js';
+import { audioUrl, cachedAudio } from './quran-data.js';
 import { profile, bus } from './store.js';
 
 const audio = new Audio();
 audio.preload = 'auto';
 let queue = [], qi = 0, rep = 0, opts = {};
 
-function playCurrent() {
+let blobUrl = null;
+async function playCurrent() {
   const g = queue[qi];
-  audio.src = audioUrl(opts.reciter || profile().reciter || 'ar.alafasy', g);
+  const url = audioUrl(opts.reciter || profile().reciter || 'ar.alafasy', g);
+  const cached = await cachedAudio(url);
+  if (queue[qi] !== g) { if (cached) URL.revokeObjectURL(cached); return; }
+  if (blobUrl) URL.revokeObjectURL(blobUrl);
+  blobUrl = cached;
+  audio.src = cached || url;
   audio.play().catch((e) => { opts.onError?.(e); bus.emit('audio'); });
   opts.onAyah?.(g, qi);
   bus.emit('audio');

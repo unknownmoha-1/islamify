@@ -95,7 +95,8 @@ final class Notif {
         int idx = i.getIntExtra("idx", -1);
         String date = i.getStringExtra("date");
         int nid = idx >= 0 ? prayerId(idx) : 1199;
-        Notification.Builder b = base(c, CH_NOTIFY, i.getStringExtra("label"), i.getStringExtra("sub"), "#/")
+        String route = i.getStringExtra("route");
+        Notification.Builder b = base(c, CH_NOTIFY, i.getStringExtra("label"), i.getStringExtra("sub"), route == null ? "#/" : route)
                 .setCategory(Notification.CATEGORY_REMINDER);
         if (idx >= 0 && idx != 1 && date != null) {
             b.addAction(logAction(c, "✓ Prayed", date, idx, 1, nid));

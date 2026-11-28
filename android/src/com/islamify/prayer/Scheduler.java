@@ -25,7 +25,7 @@ final class Scheduler {
     static final long MIN = 60000L;
 
     static final class Ev {
-        long t; String label, sub, key = "", date = "", route = "#/"; int mode = 1, kind = K_PRAYER, idx = -1;
+        long t; String label, sub, key = "", date = "", route = "#/", sound = "prayer"; int mode = 1, kind = K_PRAYER, idx = -1;
     }
 
     private static String fmt(Context c, long t) {
@@ -45,6 +45,19 @@ final class Scheduler {
             boolean fri = dow == Calendar.FRIDAY;
             long jt = fri ? Prefs.jumuahTime(p, day, t[2]) : t[2];
             int[] lg = Prefs.log(p, dk);
+            boolean fasting = Prefs.isFastDay(p, dk);
+
+            // 0) Fasting: suhoor wake-up before Fajr (alarm or notification)
+            if (fasting && t[0] > 0) {
+                int sm = Prefs.i(p, "suhoorMode"), before = Math.max(10, Math.min(180, Prefs.i(p, "suhoorMin")));
+                long st = t[0] - before * MIN;
+                if (sm > 0 && st > now + 1000) {
+                    Ev e = new Ev();
+                    e.t = st; e.label = "Suhoor time"; e.sound = "suhoor"; e.mode = sm; e.kind = K_PRAYER; e.idx = -1; e.date = dk; e.route = "#/fasting";
+                    e.sub = "Fajr is at " + fmt(c, t[0]) + " - eat, drink water and make your intention to fast";
+                    out.add(e);
+                }
+            }
 
             // 1) Prayer times (alarm or notification)
             for (int i = 0; i < 6; i++) {
@@ -55,7 +68,14 @@ final class Scheduler {
                             "Get ready: ghusl, clean clothes, head to the masjid early", Prefs.i(p, "jumPreMode"), -1, dk);
                 } else {
                     String sub = i == 1 ? "Sunrise - Fajr time has ended" : "Time for " + Prefs.NAMES[i] + " prayer";
-                    prayer(out, now, t[i], Prefs.NAMES[i], sub, Prefs.mode(p, i), i == 1 ? -1 : i, dk);
+                    String label = Prefs.NAMES[i];
+                    int mode = Prefs.mode(p, i);
+                    if (i == 4 && fasting && Prefs.i(p, "iftarAlert") == 1) {
+                        label = "Iftar - Maghrib";
+                        sub = "Break your fast: Dhahaba al-zama'u wabtallatil-'uruq wa thabatal-ajru in sha Allah. Then pray Maghrib.";
+                        mode = Math.max(mode, 1);
+                    }
+                    prayer(out, now, t[i], label, sub, mode, i == 1 ? -1 : i, dk);
                 }
             }
 
@@ -144,13 +164,14 @@ final class Scheduler {
             break;
         }
         p.edit().putString("nextInfo", info).apply();
+        Widget.refresh(c);
     }
 
     static PendingIntent fireIntent(Context c, int rc, Ev e) {
         Intent i = new Intent(c, AlarmReceiver.class).setAction(ACTION_FIRE)
                 .putExtra("label", e.label).putExtra("sub", e.sub).putExtra("mode", e.mode).putExtra("at", e.t)
                 .putExtra("kind", e.kind).putExtra("idx", e.idx).putExtra("key", e.key)
-                .putExtra("date", e.date).putExtra("route", e.route);
+                .putExtra("date", e.date).putExtra("route", e.route).putExtra("sound", e.sound);
         return PendingIntent.getBroadcast(c, rc, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -185,10 +206,10 @@ final class Scheduler {
         set(c, c.getSystemService(AlarmManager.class), e.t, fireIntent(c, rc, e), false);
     }
 
-    static void snooze(Context c, String label, String sub, int minutes) {
+    static void snooze(Context c, String label, String sub, String sound, int minutes) {
         Ev e = new Ev();
         e.t = System.currentTimeMillis() + minutes * MIN;
-        e.label = label; e.sub = sub; e.mode = 2;
+        e.label = label; e.sub = sub; e.mode = 2; e.sound = sound == null ? "prayer" : sound;
         set(c, c.getSystemService(AlarmManager.class), e.t, fireIntent(c, RC_SNOOZE, e), true);
     }
 

@@ -175,9 +175,30 @@ export function prayerSettings(root) {
       h('section', { class: 'card' },
         h('div', { class: 'toggle-row' }, h('div', null, h('b', null, '"Have you prayed?" check-ins'), h('small', { class: 'muted' }, 'A nudge after each prayer, and before its time runs out, until you log it.')),
           toggle(!!s.hbCheck, (v) => native.setSettings({ hbCheck: v ? 1 : 0 })))),
+      soundCard(),
       reliabilityCard(),
     );
   }
+  function soundCard() {
+    if (native.health().web) return null;
+    if (!native.has('pickAlarmSound')) return h('section', { class: 'card' }, h('h2', null, 'Alarm sound'), h('p', { class: 'muted' }, 'Install the latest Islamify app (v3) to choose an adhan or your own alarm sound.'));
+    const row = (kind, title, sub) => {
+      const name = native.alarmSoundName(kind);
+      return h('div', { class: 'sound-row' },
+        h('div', { class: 'grow' }, h('b', null, title), h('small', { class: 'muted' }, name || sub)),
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn ghost sm', onclick: () => native.pickAlarmSound(kind) }, 'Tones'),
+          h('button', { class: 'btn ghost sm', onclick: () => native.pickAlarmSound(kind + ':file') }, icon('wave', 15), 'File'),
+          name ? h('button', { class: 'icon-btn ghost', title: 'Reset to default', onclick: () => native.pickAlarmSound(kind + ':reset') }, icon('x', 15)) : null));
+    };
+    return h('section', { class: 'card' },
+      h('h2', null, 'Alarm sound'),
+      h('p', { class: 'muted xs' }, 'Pick a phone tone, or choose an audio file such as an adhan MP3 saved on your phone.'),
+      row('prayer', 'Prayer alarms', "Phone's default alarm"),
+      row('suhoor', 'Suhoor alarm', 'Same as prayer alarms'),
+      h('button', { class: 'btn ghost sm', onclick: () => { native.testAlarm(10); toast('Test alarm in 10 seconds'); } }, icon('bellRing', 15), 'Test in 10 s'));
+  }
+  const offSound = onNative('alarmSound', (d) => { toast(d?.name ? 'Alarm sound: ' + d.name : 'Using the default alarm sound'); draw(); });
   const off = onNative('location', (d) => { if (d?.error) toast(d.error === 'off' ? 'Turn on Location (GPS) first' : 'Location permission needed'); else { clearCache(); draw(); if (d?.place) toast('Location: ' + d.place); } });
-  return off;
+  return () => { off(); offSound(); };
 }

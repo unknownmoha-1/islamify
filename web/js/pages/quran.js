@@ -1,7 +1,34 @@
 import { h, icon, toast, haptic, header, sheet, ring, celebrate, segmented } from '../ui.js';
 import { native } from '../bridge.js';
 import { todayKey, profile, setProfile, bus } from '../store.js';
-import { loadMeta, loadText, gOf, saOf, arNum, RECITERS, lastRead, setLastRead, bookmarks, toggleBookmark, readToday, markRead, juzOf } from '../quran-data.js';
+import { loadMeta, loadText, gOf, saOf, arNum, RECITERS, lastRead, setLastRead, bookmarks, toggleBookmark, readToday, markRead, juzOf, downloadSurah, deleteSurahAudio, offlineSurahs } from '../quran-data.js';
+import { ai } from '../ai.js';
+
+export const transMode = (p) => p.trans || (p.translation === false ? 'none' : 'en');
+
+/** Word-by-word meanings (quran.com API, cached). */
+export async function wordByWord(s, a) {
+  const key = `wbw:${s}:${a}`;
+  const hit = sessionStorage.getItem(key);
+  if (hit) return JSON.parse(hit);
+  const r = await fetch(`https://api.quran.com/api/v4/verses/by_key/${s}:${a}?words=true&word_fields=text_uthmani&language=en`);
+  if (!r.ok) throw new Error('offline');
+  const d = await r.json();
+  const words = d.verse.words.filter((w) => w.char_type_name === 'word').map((w) => ({ ar: w.text_uthmani, en: w.translation?.text || '', tr: w.transliteration?.text || '', audio: w.audio_url ? 'https://audio.qurancdn.com/' + w.audio_url : null }));
+  sessionStorage.setItem(key, JSON.stringify(words));
+  return words;
+}
+
+export function wbwSheet(s, a, title) {
+  const box = h('div', { class: 'wbw' }, h('p', { class: 'muted center' }, 'Loading…'));
+  sheet(() => box, { title: title || `Word by word · ${s}:${a}` });
+  wordByWord(s, a).then((ws) => {
+    const au = new Audio();
+    box.replaceChildren(h('div', { class: 'wbw-grid', dir: 'rtl' }, ws.map((w) => h('button', { class: 'wbw-w', onclick: () => { if (w.audio) { au.src = w.audio; au.play().catch(() => {}); } } },
+      h('span', { class: 'arabic wbw-ar' }, w.ar), h('small', { class: 'wbw-tr' }, w.tr), h('small', { class: 'wbw-en' }, w.en)))),
+    h('p', { class: 'hint' }, 'Tap a word to hear it. Meanings: quran.com'));
+  }).catch(() => box.replaceChildren(h('p', { class: 'muted center' }, 'Word-by-word needs an internet connection.')));
+}
 import { player } from '../audio.js';
 import { getH, todaySession, stats as hifzStats } from '../hifz-core.js';
 
@@ -58,7 +85,8 @@ export async function reader(root, sParam, aParam) {
   const startA = Number(aParam) || 0;
   const meta = await loadMeta();
   const p = profile();
-  const [uth, en] = await Promise.all([loadText('quran-uthmani'), p.translation ? loadText('en-sahih') : Promise.resolve(null)]);
+  const tm = transMode(p);
+  const [uth, en, ha] = await Promise.all([loadText('quran-uthmani'), tm === 'en' || tm === 'both' ? loadText('en-sahih') : null, tm === 'ha' || tm === 'both' ? loadText('ha-gumi') : null]);
   const sm = meta.surahs[s - 1];
   const goal = p.quranGoal || 10;
   let readCount = readToday().length;
@@ -74,7 +102,8 @@ export async function reader(root, sParam, aParam) {
     const a = i + 1, g = gOf(s, a);
     const el = h('div', { class: 'ayah', id: 'a' + a, dataset: { a, g } },
       h('div', { class: 'ayah-ar arabic', dir: 'rtl' }, text, h('span', { class: 'aend' }, '۝' + arNum(a))),
-      en ? h('div', { class: 'ayah-en' }, h('b', null, a + '. '), en[s - 1][i]) : null);
+      en ? h('div', { class: 'ayah-en' }, h('b', null, a + '. '), en[s - 1][i]) : null,
+      ha ? h('div', { class: 'ayah-en ha' }, en ? null : h('b', null, a + '. '), ha[s - 1][i]) : null);
     el.onclick = () => ayahSheet(a);
     ayahEls.push(el);
     body.append(el);
@@ -134,6 +163,8 @@ export async function reader(root, sParam, aParam) {
       h('button', { class: 'sheet-item', onclick: () => { close(); playFrom(a); } }, h('span', { class: 'si-ic' }, icon('play', 18)), 'Play from here'),
       h('button', { class: 'sheet-item', onclick: () => { close(); player.play([g], { reciter: p.reciter, repeat: 5 }); } }, h('span', { class: 'si-ic' }, icon('repeat', 18)), 'Repeat this ayah 5×'),
       h('a', { class: 'sheet-item', href: `#/recite/${s}/${a}`, onclick: close }, h('span', { class: 'si-ic' }, icon('mic', 18)), 'Recite & check from here'),
+      ai.enabled ? h('a', { class: 'sheet-item', href: `#/ask/ayah-${s}-${a}`, onclick: close }, h('span', { class: 'si-ic ai' }, icon('sparkle', 18)), 'Explain this ayah (AI)') : null,
+      h('button', { class: 'sheet-item', onclick: () => { close(); setTimeout(() => wbwSheet(s, a), 280); } }, h('span', { class: 'si-ic' }, icon('search', 18)), 'Word-by-word meaning'),
       h('button', { class: 'sheet-item', onclick: () => { const on = toggleBookmark(s, a); toast(on ? 'Bookmarked' : 'Bookmark removed'); close(); } }, h('span', { class: 'si-ic' }, icon('bookmark', 18)), isBm ? 'Remove bookmark' : 'Bookmark'),
       h('button', { class: 'sheet-item', onclick: () => { native.share(`${uth[s - 1][a - 1]}\n\n${en ? en[s - 1][a - 1] + '\n' : ''}— Qur'an ${s}:${a}`); close(); } }, h('span', { class: 'si-ic' }, icon('share', 18)), 'Share')),
     { title: `${sm.en} · ${s}:${a}` });
@@ -144,10 +175,27 @@ export async function reader(root, sParam, aParam) {
       h('div', { class: 'sheet-sub' }, 'Text size'),
       segmented([[0.85, 'Small'], [1, 'Normal'], [1.2, 'Large'], [1.45, 'Huge']], p.fontScale || 1, (v) => { setProfile({ fontScale: v }); body.style.setProperty('--qscale', v); }),
       h('div', { class: 'sheet-sub' }, 'Translation'),
-      segmented([[true, 'Show English'], [false, 'Arabic only']], !!p.translation, (v) => { setProfile({ translation: v }); close(); bus.emit('rerender'); }),
+      segmented([['en', 'English'], ['ha', 'Hausa'], ['both', 'Both'], ['none', 'Arabic']], tm, (v) => { setProfile({ trans: v, translation: v !== 'none' }); close(); bus.emit('rerender'); }),
+      h('div', { class: 'sheet-sub' }, 'Offline audio'),
+      offlineRow(close),
       h('div', { class: 'sheet-sub' }, 'Reciter'),
       RECITERS.map((r) => h('button', { class: 'sheet-item' + (r.id === (p.reciter || 'ar.alafasy') ? ' on' : ''), onclick: () => { setProfile({ reciter: r.id }); player.stop(); close(); bus.emit('rerender'); } }, h('span', { class: 'si-ic' }, icon('mic', 18)), r.name))),
     { title: 'Reading settings' });
+  }
+
+  function offlineRow(close) {
+    const rec = p.reciter || 'ar.alafasy';
+    const has = offlineSurahs()[rec + '|' + s];
+    const btn = h('button', { class: 'sheet-item' }, h('span', { class: 'si-ic' }, icon(has ? 'check' : 'download', 18)), has ? `${sm.en} is saved offline — remove` : `Save ${sm.en} for offline (${RECITERS.find((r) => r.id === rec)?.name || ''})`);
+    btn.onclick = async () => {
+      if (has) { await deleteSurahAudio(rec, s); toast('Removed offline audio'); close(); return; }
+      btn.disabled = true;
+      try {
+        await downloadSurah(rec, s, (d, t) => { btn.lastChild.textContent = `Downloading… ${d}/${t}`; });
+        toast(`${sm.en} saved — plays without internet`); close();
+      } catch (e) { toast('Download failed — check your connection'); btn.disabled = false; }
+    };
+    return btn;
   }
 
   // ---- Reading tracking (ayahs seen ≥1.2s) + last read ----

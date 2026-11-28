@@ -172,6 +172,19 @@ final class Bridge {
         });
     }
 
+    // ---- v3 ----
+    @JavascriptInterface public boolean saveFile(String name, String text, boolean silent) {
+        String safe = name == null ? "islamify-backup.json" : name.replaceAll("[^A-Za-z0-9._-]", "_");
+        boolean ok = a.saveFile(safe, text == null ? "" : text);
+        if (!silent) toast(ok ? "Saved to Downloads/Islamify/" + safe : "Could not save the file");
+        return ok;
+    }
+    @JavascriptInterface public void pickFile() { a.runOnUiThread(a::pickFile); }
+    @JavascriptInterface public void pickAlarmSound(String kind) { a.runOnUiThread(() -> a.pickAlarmSound(kind)); }
+    @JavascriptInterface public String alarmSoundName(String kind) { return a.soundName(kind == null ? "prayer" : kind); }
+    @JavascriptInterface public void refreshLocation() { a.runOnUiThread(a::refreshLocation); }
+    @JavascriptInterface public void updateWidget() { Widget.refresh(a); }
+
     @JavascriptInterface
     public void openUrl(String url) {
         if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;

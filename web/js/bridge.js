@@ -117,4 +117,32 @@ export const native = {
   },
   openUrl(u) { if (A) A.openUrl(u); else window.open(u, '_blank'); },
   reload() { if (A) A.reload(); else location.reload(); },
+
+  // ---- v3 native features (feature-detected so older APKs keep working) ----
+  has(fn) { return !!(A && typeof A[fn] === 'function'); },
+  get canSaveFiles() { return !A || this.has('saveFile'); },
+  /** Save text to Downloads/Islamify (native) or trigger a browser download. */
+  saveFile(name, text, silent = false) {
+    if (A) { if (this.has('saveFile')) return A.saveFile(name, text, !!silent); this.share(text); return false; }
+    if (silent) return false;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    return true;
+  },
+  /** Pick a text file; result arrives as native event 'file' {text} or {error}. */
+  pickFile() {
+    if (A && this.has('pickFile')) return A.pickFile();
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.onchange = () => { const f = inp.files[0]; if (!f) return; f.text().then((text) => window.__native('file', { text })); };
+    inp.click();
+  },
+  /** Choose the alarm sound (system ringtone/alarm picker or an audio file). */
+  pickAlarmSound(kind) { if (this.has('pickAlarmSound')) A.pickAlarmSound(kind); },
+  alarmSoundName(kind) { return this.has('alarmSoundName') ? A.alarmSoundName(kind) : ''; },
+  /** Quietly re-check location (no prompts); emits 'location' with moved:true if it changed a lot. */
+  refreshLocation() { if (this.has('refreshLocation')) A.refreshLocation(); },
+  updateWidget() { if (this.has('updateWidget')) A.updateWidget(); },
 };

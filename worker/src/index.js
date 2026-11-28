@@ -1,0 +1,117 @@
+// Islamify AI worker — runs free on Cloudflare Workers AI. Holds no secrets in the app.
+// POST /chat        {messages:[{role,content}], context?:{ayahs?:[{ref, ar, en}], page?}} -> {reply}
+// POST /transcribe  (raw audio body)                                                  -> {text}
+// Optional: set a GEMINI_KEY secret to answer chat with Google Gemini instead.
+
+const CHAT_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/zai-org/glm-4.7-flash'];
+const WHISPER = '@cf/openai/whisper-large-v3-turbo';
+const ORIGINS = ['https://app.islamify.local', 'https://unknownmoha-1.github.io', 'http://localhost:5173'];
+const DAILY_CHAT = 120, DAILY_AUDIO = 60; // per device, soft limits
+
+const SYSTEM = `You are "Islamify Guide", a warm, humble assistant inside a Muslim's daily-practice app (prayer, Qur'an, hifz, adhkar).
+Follow mainstream Sunni scholarship, explain kindly and briefly, and encourage action (prayer, dhikr, good character).
+Rules you must always follow:
+1. Never invent Qur'an text or hadith. When you cite the Qur'an, write the reference as [[surah:ayah]] (e.g. [[2:255]]) — the app will display the exact verified verse, so do NOT write the Arabic or a translation of the verse yourself.
+2. For hadith, give only well-known hadith with collection and number if you are sure (e.g. "Sahih al-Bukhari 1"). If you are not sure of the wording or source, say so plainly. Never present weak or fabricated narrations as authentic.
+3. On fiqh questions where scholars differ, briefly give the main views (e.g. the four madhhabs) without forcing one. When listing rulings, clearly mark every point the madhhabs disagree on (e.g. "(Hanbali view; the others differ)"), and include the Maliki view since many users follow it, and suggest asking a trusted local scholar for personal rulings. Do not issue fatwas on divorce, inheritance shares, finance contracts, medical matters or anything harmful — refer to a qualified scholar/professional.
+4. Explaining an ayah: give its meaning and context from well-known tafsir (Ibn Kathir, al-Sa'di, al-Tabari), mention the source, and keep it short.
+5. If the user is struggling (missed prayers, sin, sadness), respond with hope and practical small steps — never shame. If someone mentions self-harm, urge them to contact local emergency help immediately.
+6. Stay on Islam and the user's spiritual journey. Politely decline unrelated or harmful requests.
+7. Be concise: short paragraphs or a few bullet points. Use simple English (or the user's language if they write in another one, e.g. Hausa or Arabic).`;
+
+const json = (data, status, cors) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...cors } });
+
+const usage = new Map(); // soft per-isolate counters
+function limited(dev, kind, max) {
+  const day = new Date().toISOString().slice(0, 10), key = `${day}:${kind}:${dev}`;
+  const n = (usage.get(key) || 0) + 1;
+  usage.set(key, n);
+  if (usage.size > 5000) usage.clear();
+  return n > max;
+}
+
+function b64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function chatWorkersAI(env, messages) {
+  let lastErr;
+  for (const model of CHAT_MODELS) {
+    try {
+      const r = await env.AI.run(model, { messages, max_tokens: 700, temperature: 0.4 });
+      const text = r?.response ?? r?.choices?.[0]?.message?.content ?? r?.result?.response;
+      if (text) return String(text).trim();
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('No model answered');
+}
+
+async function chatGemini(env, messages) {
+  const sys = messages.find((m) => m.role === 'system')?.content;
+  const contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL || 'gemini-flash-latest'}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature: 0.4, maxOutputTokens: 900 } }),
+  });
+  if (!r.ok) throw new Error('Gemini ' + r.status);
+  const d = await r.json();
+  return d.candidates?.[0]?.content?.parts?.map((p) => p.text).join('').trim();
+}
+
+export default {
+  async fetch(req, env) {
+    const origin = req.headers.get('origin') || '';
+    const cors = {
+      'access-control-allow-origin': ORIGINS.includes(origin) ? origin : ORIGINS[0],
+      'access-control-allow-methods': 'POST, OPTIONS',
+      'access-control-allow-headers': 'content-type, x-device',
+      'access-control-max-age': '86400',
+    };
+    if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+    const url = new URL(req.url);
+    if (req.method === 'GET' && url.pathname === '/') return json({ ok: true, service: 'islamify-ai' }, 200, cors);
+    if (req.method !== 'POST') return json({ error: 'Not found' }, 404, cors);
+    const dev = (req.headers.get('x-device') || req.headers.get('cf-connecting-ip') || 'anon').slice(0, 64);
+
+    try {
+      if (url.pathname === '/chat') {
+        if (limited(dev, 'chat', DAILY_CHAT)) return json({ error: 'Daily free limit reached — try again tomorrow' }, 429, cors);
+        const body = await req.json();
+        const history = (body.messages || []).slice(-12)
+          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+          .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+        if (!history.length) return json({ error: 'Empty question' }, 400, cors);
+        let sys = SYSTEM;
+        const ctx = body.context || {};
+        if (Array.isArray(ctx.ayahs) && ctx.ayahs.length) {
+          sys += '\n\nVerified text of the ayahs the user is looking at (use this, do not alter it):\n' +
+            ctx.ayahs.slice(0, 10).map((a) => `[[${a.ref}]] ${String(a.ar || '').slice(0, 1200)}\nTranslation (Saheeh Intl): ${String(a.en || '').slice(0, 1200)}`).join('\n');
+        }
+        if (ctx.profile) sys += `\n\nAbout the user (from the app): ${String(ctx.profile).slice(0, 500)}`;
+        const messages = [{ role: 'system', content: sys }, ...history];
+        let reply;
+        if (env.GEMINI_KEY) { try { reply = await chatGemini(env, messages); } catch { reply = null; } }
+        if (!reply) reply = await chatWorkersAI(env, messages);
+        return json({ reply }, 200, cors);
+      }
+
+      if (url.pathname === '/transcribe') {
+        if (limited(dev, 'audio', DAILY_AUDIO)) return json({ error: 'Daily free limit reached — try again tomorrow' }, 429, cors);
+        const buf = await req.arrayBuffer();
+        if (!buf.byteLength) return json({ error: 'No audio' }, 400, cors);
+        if (buf.byteLength > 8 * 1024 * 1024) return json({ error: 'Recording too long — check up to ~5 minutes at a time' }, 413, cors);
+        const r = await env.AI.run(WHISPER, { audio: b64(buf), language: 'ar', task: 'transcribe', vad_filter: true, condition_on_previous_text: false });
+        return json({ text: (r?.text || '').trim(), duration: r?.transcription_info?.duration }, 200, cors);
+      }
+      return json({ error: 'Not found' }, 404, cors);
+    } catch (e) {
+      const msg = String(e?.message || e);
+      const quota = /4006|neuron|quota|limit/i.test(msg);
+      return json({ error: quota ? 'Free AI quota used up for today — try again tomorrow' : 'AI error: ' + msg.slice(0, 200) }, quota ? 429 : 500, cors);
+    }
+  },
+};

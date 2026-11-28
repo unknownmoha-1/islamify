@@ -4,6 +4,7 @@ import { profile, setProfile, LS, bus, fmtTime } from '../store.js';
 import { qiblaBearing, distanceKm } from '../praytimes.js';
 import { reliabilityCard } from './prayer.js';
 import { applyTheme } from '../theme.js';
+import { makeBackup, restoreBackup, saveBackupFile, pickBackupFile } from '../backup.js';
 
 export default function more(root) {
   const p = profile();
@@ -15,15 +16,20 @@ export default function more(root) {
   root.append(h('div', { class: 'page' },
     header('More', { back: false }),
     h('section', { class: 'card profile' }, h('div', { class: 'avatar' }, (p.name || 'M').slice(0, 1).toUpperCase()), h('div', { class: 'grow' }, h('small', { class: 'muted' }, 'Assalamu alaikum'), nameIn)),
+    h('a', { class: 'card ask-cta', href: '#/ask' },
+      h('div', { class: 'ask-ic' }, icon('sparkle', 22)),
+      h('div', { class: 'grow' }, h('b', null, 'Ask Islamify'), h('small', null, 'AI guide for questions, tafsir & your journey')),
+      icon('right', 18, 'chev')),
     h('section', { class: 'menu' },
-      link('#/tasbih', 'beads', 'Tasbih counter', 'Digital dhikr counter', 'green'),
-      link('#/qibla', 'compass', 'Qibla direction', 'Compass to the Kaaba', 'gold'),
-      link('#/hifz', 'brain', 'Hifz', 'Your memorization plan', 'violet'),
-      link('#/adhkar/daily', 'heart', 'Daily duas', 'Home, masjid, food, travel', 'rose')),
+      link('#/fasting', 'moon', 'Fasting & Ramadan', 'Suhoor alarms, sunnah fasts, Hijri date', 'gold'),
+      link('#/learn', 'book', 'Learn', 'Wudu, salah step by step, 40 Hadith', 'green'),
+      link('#/report', 'target', 'Weekly report', 'How your week went + one focus', 'violet'),
+      link('#/qibla', 'compass', 'Qibla direction', 'Compass to the Kaaba', 'blue')),
     h('section', { class: 'menu' },
       link('#/settings/reminders', 'bell', 'Reminders & check-ins', 'Adhkar, hifz, Kahf, fasting nudges', 'blue'),
       link('#/prayer/settings', 'mosque', 'Prayer settings', 'Location, method, Jumu\'ah, alarms', 'green'),
       link('#/settings/appearance', 'palette', 'Appearance', p.theme === 'light' ? 'Light' : 'Dark', 'gold'),
+      link('#/settings/backup', 'shield', 'Backup & restore', 'Keep your progress safe', 'rose'),
       link('#/settings/about', 'info', 'About & updates', `App v${info.nativeVersion || '-'} · content v${info.webVersion || '-'}`, '')),
   ));
 }
@@ -91,13 +97,7 @@ export function about(root) {
     h('section', { class: 'card' },
       h('h2', null, 'Your data'),
       h('p', { class: 'muted xs' }, 'Everything stays on your phone. No account, no ads, no tracking.'),
-      h('button', {
-        class: 'btn ghost sm', onclick: () => {
-          const dump = {};
-          for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); dump[k] = localStorage.getItem(k); }
-          native.share(JSON.stringify({ islamifyBackup: 1, at: new Date().toISOString(), data: dump }));
-        },
-      }, icon('share', 16), 'Export backup'))));
+      h('a', { class: 'btn ghost sm', href: '#/settings/backup' }, icon('shield', 16), 'Backup & restore'))));
   return off;
 }
 
@@ -199,4 +199,36 @@ export function welcome(root) {
     }
   }
   return () => { offLoc(); offPerm(); offRes(); };
+}
+
+export function backupPage(root) {
+  const last = LS.get('backup:last', 0);
+  const msg = h('p', { class: 'muted xs' });
+  root.append(h('div', { class: 'page' },
+    header('Backup & restore'),
+    h('p', { class: 'lead' }, 'Your prayers log, hifz progress, streaks and settings live on this phone. Keep a copy so you never lose them.'),
+    h('section', { class: 'card' },
+      h('div', { class: 'toggle-row' },
+        h('div', { class: 'grow' }, h('b', null, 'Automatic weekly backup'), h('small', { class: 'muted' }, 'Saved to Downloads/Islamify on your phone')),
+        toggle(LS.get('backup:auto', true), (v) => LS.set('backup:auto', v))),
+      h('p', { class: 'muted xs' }, last ? `Last backup: ${new Date(last).toLocaleString()}` : 'No backup yet.'),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn primary', onclick: () => { const ok = saveBackupFile(false); msg.textContent = ok === false ? 'Shared the backup text instead — update the app for file saving.' : 'Saved to Downloads/Islamify ✓'; toast('Backup saved'); } }, icon('download', 16), 'Save backup now'),
+        h('button', { class: 'btn ghost', onclick: () => native.share(JSON.stringify(makeBackup())) }, icon('share', 16), 'Share'))),
+    h('section', { class: 'card' },
+      h('h2', null, 'Restore'),
+      h('p', { class: 'muted xs' }, 'Choose an Islamify backup file. Your current data will be merged with it.'),
+      h('button', {
+        class: 'btn ghost', onclick: async () => {
+          try {
+            const text = await pickBackupFile();
+            restoreBackup(text);
+            toast('Restored — reloading');
+            setTimeout(() => native.reload(), 900);
+          } catch (e) { msg.textContent = 'Restore failed: ' + (e.message || e); }
+        },
+      }, icon('refresh', 16), 'Restore from file'), msg),
+    h('section', { class: 'card' },
+      h('h2', null, 'Google backup'),
+      h('p', { class: 'muted xs' }, 'If Google backup is on (Settings → System → Backup), Android also backs up Islamify automatically and restores it when you reinstall or change phone.'))));
 }

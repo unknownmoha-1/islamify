@@ -22,7 +22,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (ACTION_SNOOZE.equals(action)) {
             c.stopService(new Intent(c, AlarmService.class));
             AlarmActivity.closeIfOpen();
-            Scheduler.snooze(c, label, sub, 5);
+            Scheduler.snooze(c, label, sub, i.getStringExtra("sound"), 5);
             return;
         }
         if (ACTION_LOG.equals(action)) {
@@ -58,7 +58,8 @@ public class AlarmReceiver extends BroadcastReceiver {
             if (lateBy > 30 * 60000L) {
                 Notif.show(c, label.hashCode(), "Missed: " + label, sub, false);
             } else if (mode == 2) {
-                Intent s = new Intent(c, AlarmService.class).putExtra("label", label).putExtra("sub", sub);
+                Intent s = new Intent(c, AlarmService.class).putExtra("label", label).putExtra("sub", sub)
+                        .putExtra("sound", i.getStringExtra("sound")).putExtra("route", i.getStringExtra("route"));
                 try {
                     c.startForegroundService(s);
                 } catch (Exception e) {
