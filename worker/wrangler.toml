@@ -5,3 +5,10 @@ workers_dev = true
 
 [ai]
 binding = "AI"
+
+[[kv_namespaces]]
+binding = "MASRI_AUDIO"
+id = "bd803409e60c49bf925b35ffb3244bac"
+
+[triggers]
+crons = ["*/10 * * * *"]

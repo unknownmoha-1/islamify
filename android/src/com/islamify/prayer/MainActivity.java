@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
 
     WebView web;
     Speech speech;
+    Tts tts;
     volatile String insetsJson = "{\"top\":0,\"bottom\":0}";
     private FrameLayout root;
     private SharedPreferences p;
@@ -106,6 +107,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
         speech = new Speech(this);
+        tts = new Tts(this);
         web.addJavascriptInterface(new Bridge(this), "Android");
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -215,6 +217,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (lm != null && ll != null) lm.removeUpdates(ll);
         if (speech != null) speech.stop();
+        if (tts != null) tts.shutdown();
         if (current != null && current.get() == this) current = null;
         if (web != null) web.destroy();
         super.onDestroy();

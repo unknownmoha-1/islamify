@@ -46,38 +46,77 @@ function wav(pcm, rate) {
   return out;
 }
 
-/** Egyptian-accent speech for a short Arabic text (GET /tts?t=…&v=m|f). Cached at the edge for a year. */
-async function tts(req, env, url, dev, cors) {
-  const text = (url.searchParams.get('t') || '').trim().slice(0, 300);
-  const voice = { f: 'Kore', b: 'Puck' }[url.searchParams.get('v')] || 'Charon';
-  if (!text) return json({ error: 'No text' }, 400, cors);
-  const cache = caches.default;
-  const key = new Request('https://tts.islamify.cache/v2/' + voice + '/' + encodeURIComponent(text));
-  const hit = await cache.match(key);
-  if (hit) { const r = new Response(hit.body, hit); for (const [k, v] of Object.entries(cors)) r.headers.set(k, v); return r; }
-  if (!env.GEMINI_KEY) return json({ error: 'No voice configured' }, 503, cors);
-  if (limited(dev, 'tts', DAILY_TTS)) return json({ error: 'Daily audio limit reached' }, 429, cors);
-  let lastErr = '';
+const VOICES = { m: 'Charon', f: 'Kore', b: 'Puck' };
+let ttsBlockedUntil = 0; // after a quota error, don't hammer Gemini for a while
+
+/** One clip from Gemini TTS → WAV bytes. Throws {status} on failure. */
+async function genTts(env, voiceName, text) {
+  if (Date.now() < ttsBlockedUntil) throw Object.assign(new Error('quota'), { status: 429 });
+  let last = { status: 502, msg: '' };
   for (const model of (env.TTS_MODEL ? [env.TTS_MODEL] : TTS_MODELS)) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
       body: JSON.stringify({
         contents: [{ parts: [{ text: `Say this in a natural, warm Cairo Egyptian Arabic accent (Masri, not Modern Standard Arabic), at a clear learner-friendly pace:\n${text}` }] }],
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
       }),
     });
-    if (!r.ok) { lastErr = model + ' ' + r.status; continue; }
+    if (r.status === 404 || r.status === 400) { last = { status: r.status, msg: model + ' ' + r.status }; continue; }
+    if (!r.ok) { last = { status: r.status, msg: model + ' ' + r.status }; if (r.status === 429) { ttsBlockedUntil = Date.now() + 10 * 60000; break; } continue; }
     const d = await r.json();
     const part = d.candidates?.[0]?.content?.parts?.find((x) => x.inlineData);
-    if (!part) { lastErr = model + ' no audio'; continue; }
+    if (!part) { last = { status: 502, msg: model + ' no audio' }; continue; }
     const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || '')?.[1] || 24000);
     const bin = Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0));
-    const res = new Response(wav(bin.buffer, rate), { headers: { 'content-type': 'audio/wav', 'cache-control': 'public, max-age=31536000, immutable', 'x-model': model } });
-    await cache.put(key, res.clone());
-    const out = new Response(res.body, res); for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
-    return out;
+    return wav(bin.buffer, rate);
   }
-  return json({ error: 'Voice unavailable (' + lastErr + ')' }, 502, cors);
+  throw Object.assign(new Error(last.msg), { status: last.status });
+}
+
+/** Egyptian-accent speech for a short Arabic text (GET /tts?t=…&v=m|f|b[&gen=0]).
+ *  Every clip is generated once and kept forever in KV; gen=0 only serves clips that already exist. */
+async function tts(req, env, url, dev, cors) {
+  const text = (url.searchParams.get('t') || '').trim().slice(0, 300);
+  const v = VOICES[url.searchParams.get('v')] ? url.searchParams.get('v') : 'm';
+  if (!text) return json({ error: 'No text' }, 400, cors);
+  const audioHeaders = (extra) => ({ 'content-type': 'audio/wav', 'cache-control': 'public, max-age=31536000, immutable', ...cors, ...extra });
+  const cache = caches.default;
+  const ckey = new Request('https://tts.islamify.cache/v3/' + v + '/' + encodeURIComponent(text));
+  const hit = await cache.match(ckey);
+  if (hit) return new Response(await hit.arrayBuffer(), { headers: audioHeaders({ 'x-cache': 'edge' }) });
+  const kvKey = v + '|' + text;
+  const stored = env.MASRI_AUDIO ? await env.MASRI_AUDIO.get(kvKey, 'arrayBuffer') : null;
+  const keep = (audio) => cache.put(ckey, new Response(audio, { headers: { 'content-type': 'audio/wav', 'cache-control': 'public, max-age=31536000, immutable' } }));
+  if (stored) { await keep(stored); return new Response(stored, { headers: audioHeaders({ 'x-cache': 'kv' }) }); }
+  if (url.searchParams.get('gen') === '0') return json({ error: 'not-ready' }, 404, cors);
+  if (!env.GEMINI_KEY) return json({ error: 'No voice configured' }, 503, cors);
+  if (limited(dev, 'tts', DAILY_TTS)) return json({ error: 'Daily audio limit reached' }, 429, cors);
+  try {
+    const audio = await genTts(env, VOICES[v], text);
+    if (env.MASRI_AUDIO) await env.MASRI_AUDIO.put(kvKey, audio);
+    await keep(audio);
+    return new Response(audio, { headers: audioHeaders({ 'x-cache': 'new' }) });
+  } catch (e) {
+    return json({ error: e.status === 429 ? 'voice-quota' : 'Voice unavailable (' + e.message + ')' }, e.status === 429 ? 429 : 502, cors);
+  }
+}
+
+/** Daily: generate the next missing course clips (in course order) while the free quota lasts. */
+async function fillAudio(env) {
+  if (!env.MASRI_AUDIO || !env.GEMINI_KEY) return;
+  const list = await fetch('https://unknownmoha-1.github.io/islamify/data/masri-audio.json', { cf: { cacheTtl: 0 } }).then((r) => r.json());
+  const have = new Set();
+  let cursor;
+  do { const r = await env.MASRI_AUDIO.list({ cursor, limit: 1000 }); r.keys.forEach((k) => have.add(k.name)); cursor = r.list_complete ? null : r.cursor; } while (cursor);
+  let made = 0;
+  for (const [v, text] of list) {
+    if (made >= 2) break;
+    const k = v + '|' + text;
+    if (have.has(k)) continue;
+    try { await env.MASRI_AUDIO.put(k, await genTts(env, VOICES[v] || VOICES.m, text)); made++; }
+    catch (e) { if (e.status === 429) break; }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
 }
 
 const json = (data, status, cors) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...cors } });
@@ -191,6 +230,7 @@ async function chatGemini(env, messages) {
 }
 
 export default {
+  async scheduled(event, env, ctx) { ctx.waitUntil(fillAudio(env)); },
   async fetch(req, env) {
     const origin = req.headers.get('origin') || '';
     const cors = {
@@ -203,6 +243,10 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/') return json({ ok: true, service: 'islamify-ai' }, 200, cors);
     const dev = (req.headers.get('x-device') || req.headers.get('cf-connecting-ip') || 'anon').slice(0, 64);
+    if (req.method === 'GET' && url.pathname === '/tts-status' && env.MASRI_AUDIO) {
+      let n = 0, cursor; do { const r = await env.MASRI_AUDIO.list({ cursor, limit: 1000 }); n += r.keys.length; cursor = r.list_complete ? null : r.cursor; } while (cursor);
+      return json({ clips: n, quotaPaused: Date.now() < ttsBlockedUntil }, 200, cors);
+    }
     if (req.method === 'GET' && url.pathname === '/tts') { try { return await tts(req, env, url, dev, cors); } catch (e) { return json({ error: 'Voice error: ' + String(e?.message || e).slice(0, 160) }, 500, cors); } }
     if (req.method !== 'POST') return json({ error: 'Not found' }, 404, cors);
 

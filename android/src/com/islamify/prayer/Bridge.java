@@ -128,6 +128,8 @@ final class Bridge {
     @JavascriptInterface public void testAlarm(int seconds) { Scheduler.scheduleTest(a, Math.max(5, seconds) * 1000L); }
     @JavascriptInterface public void startSpeech(String lang) { a.runOnUiThread(() -> a.speech.start(lang)); }
     @JavascriptInterface public void stopSpeech() { a.runOnUiThread(() -> a.speech.stop()); }
+    @JavascriptInterface public void speak(String text, String lang, float rate, String id) { a.runOnUiThread(() -> a.tts.speak(text, lang, rate, id)); }
+    @JavascriptInterface public void stopSpeaking() { a.runOnUiThread(() -> a.tts.stop()); }
 
     @JavascriptInterface
     public void vibrate(int ms) {

@@ -149,5 +149,28 @@ export const native = {
   /** One precise GPS reading (no settings change); result arrives as native event 'fix' {lat,lng,acc} or {error}. */
   getFix() { if (this.has('getFix')) A.getFix(); },
   /** Words the recognizer should expect next (Android 13+ biases recognition towards them). */
+  /** Phone text-to-speech. Resolves when finished; rejects if no voice. */
+  speak(text, { lang = 'ar-EG', rate = 1 } = {}) {
+    if (this.has('speak')) {
+      const id = 's' + Date.now() + Math.random().toString(36).slice(2, 6);
+      return new Promise((res, rej) => {
+        const off = onNative('tts', (d) => {
+          if (!d || d.id !== id) return;
+          if (d.type === 'done') { off(); res(); } else if (d.type === 'error') { off(); rej(new Error(d.text === 'no-voice' ? 'No Arabic voice on this phone — install Google Speech Services' : 'Phone voice unavailable')); }
+        });
+        A.speak(text, lang, rate, id);
+      });
+    }
+    const ss = window.speechSynthesis;
+    if (!ss) return Promise.reject(new Error('Voice unavailable'));
+    return new Promise((res, rej) => {
+      ss.cancel();
+      const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = rate;
+      const v = ss.getVoices().find((x) => /^ar/i.test(x.lang)); if (v) u.voice = v; else if (!ss.getVoices().length) { /* voices load lazily */ }
+      u.onend = () => res(); u.onerror = () => rej(new Error('Voice unavailable'));
+      ss.speak(u);
+    });
+  },
+  stopSpeaking() { if (this.has('stopSpeaking')) A.stopSpeaking(); else window.speechSynthesis?.cancel(); },
   speechHints(words) { if (this.has('setSpeechHints')) A.setSpeechHints(JSON.stringify(words || [])); },
 };

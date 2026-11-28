@@ -62,20 +62,29 @@ async function audioUrl(text, voice) {
 }
 const preload = (text, voice = prefs().voice) => audioUrl(text, voice).catch(() => {});
 let playId = 0;
-export async function say(text, { voice = prefs().voice, rate = 1, btn } = {}) {
+let toldDevice = false;
+/** Plays the Egyptian voice; if that clip isn't ready yet (or device: true), the phone's own Arabic voice reads it. */
+export async function say(text, { voice = prefs().voice, rate = 1, btn, device = false } = {}) {
   const id = ++playId;
   btn?.classList.add('loading');
   try {
+    if (device) throw new Error('device');
     const src = await audioUrl(text, voice);
     if (id !== playId) return;
     player.pause(); player.src = src; player.playbackRate = rate;
     btn?.classList.remove('loading'); btn?.classList.add('playing');
     await player.play();
     await new Promise((r) => { player.onended = r; player.onpause = r; });
-  } catch (e) { if (id === playId) toast(e.message || 'Audio unavailable'); }
-  finally { btn?.classList.remove('loading', 'playing'); }
+  } catch (e) {
+    if (id !== playId) return;
+    try {
+      btn?.classList.remove('loading'); btn?.classList.add('playing');
+      if (!device && !toldDevice) { toldDevice = true; toast("Egyptian voice for this one is still being prepared — using your phone's voice for now"); }
+      await native.speak(text.replace(/[؟?!.،,]/g, ' '), { lang: 'ar-EG', rate: rate * 0.95 });
+    } catch (e2) { if (id === playId) toast(e2.message || 'Audio unavailable'); }
+  } finally { btn?.classList.remove('loading', 'playing'); }
 }
-const stopAudio = () => { playId++; player.pause(); };
+const stopAudio = () => { playId++; player.pause(); native.stopSpeaking?.(); };
 function playBtn(text, opts = {}) {
   const b = h('button', { class: 'ms-play' + (opts.small ? ' sm' : ''), 'aria-label': 'Play' }, icon('play', opts.small ? 14 : 18));
   b.onclick = (e) => { e.stopPropagation(); haptic(8); say(text, { ...opts, btn: b }); };
@@ -433,7 +442,7 @@ export function masriTutor(root, sceneId) {
     if (msg.role === 'user') return msg.hidden ? null : h('div', { class: 'msg-u' }, h('div', { class: 'bubble u', dir: 'auto' }, msg.content));
     const o = parseTutor(msg.content), p = prefs();
     const card = h('div', { class: 'ms-tmsg' },
-      h('div', { class: 'ms-trow' }, o.ar ? playBtn(o.ar, { small: true }) : null, h('div', { class: 'arabic ms-tar', dir: 'rtl' }, o.ar || '…')),
+      h('div', { class: 'ms-trow' }, o.ar ? playBtn(o.ar, { small: true, device: true }) : null, h('div', { class: 'arabic ms-tar', dir: 'rtl' }, o.ar || '…')),
       o.fr && p.fr ? h('div', { class: 'ms-fr' }, o.fr) : null,
       o.en ? (p.en ? h('div', { class: 'muted ms-ten' }, o.en) : h('button', { class: 'linkish', onclick: (e) => { e.target.replaceWith(h('div', { class: 'muted ms-ten' }, o.en)); } }, 'Show meaning')) : null,
       o.fix ? h('div', { class: 'ms-fix' }, h('b', null, '✏️ Better: '), o.fix) : null,
@@ -458,7 +467,7 @@ export function masriTutor(root, sceneId) {
       }, ctrl.signal, { mode: 'masri' });
       live.content = out;
       const o = parseTutor(out);
-      if (o.ar) say(o.ar);
+      if (o.ar) say(o.ar, { device: true });
     } catch (e) {
       if (e.name !== 'AbortError') { msgs.pop(); toast(e.message || 'Tutor unavailable'); }
     }
@@ -494,7 +503,7 @@ export function masriTutor(root, sceneId) {
     h('div', { class: 'ms-scenes inline' }, SCENES.map((s) => h('a', { class: 'chip' + (s === scene ? ' on' : ''), href: `#/masri/tutor/${s.id}` }, s.emoji + ' ' + s.title))),
     list,
     h('div', { class: 'chat-bar' }, h('div', { class: 'chat-row' }, mic, input, send)),
-    h('p', { class: 'muted xs center ms-disc' }, 'AI tutor — can make mistakes. Tap ▶ to hear any reply.'));
+    h('p', { class: 'muted xs center ms-disc' }, "AI tutor — can make mistakes. Replies are read by your phone's voice."));
   draw();
   if (!msgs.length) ask('(Start the role-play now with a short greeting and one simple question.)', true);
   return () => { ctrl?.abort(); stopAudio(); if (voiceOn) native.stopSpeech(); offSpeech?.(); };
