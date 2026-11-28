@@ -777,3 +777,98 @@ details.how[open] summary { margin-bottom: 8px; }
 .ai-settings .seg { flex-wrap: wrap; }
 .ai-settings .toggle-row { padding: 10px 0; border-top: 1px solid var(--line); }
 .ai-settings .toggle-row .grow { display: flex; flex-direction: column; }
+
+/* ---------- v5: Egyptian Arabic (Masri) ---------- */
+.masri .ms-hero { display: flex; flex-direction: column; gap: 14px; }
+.ms-top { display: flex; align-items: center; gap: 14px; }
+.ms-top h2 { margin: 0 0 4px; font-size: 19px; }
+.ms-hero .ring-wrap { color: var(--gold); }
+.ms-tutor, .ms-rules, .ms-unit { display: flex; align-items: center; gap: 12px; }
+.ms-tutor { background: linear-gradient(135deg, var(--gold-soft), var(--em-soft)); }
+.ms-tutor-ic { font-size: 30px; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 16px; background: var(--card); flex: none; }
+.ms-tutor b, .ms-rules b, .ms-unit b { display: block; }
+.ms-rules .cat-ic { font-size: 15px; font-weight: 800; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 16px; background: var(--violet-soft); color: var(--violet); flex: none; }
+.ms-scenes { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; margin: -4px 0 8px; scrollbar-width: none; }
+.ms-scenes::-webkit-scrollbar { display: none; }
+.ms-scenes.inline { margin: 0 0 6px; }
+.sec-title { margin: 18px 4px 8px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.ms-units { display: flex; flex-direction: column; gap: 10px; }
+.ms-unit { margin: 0; }
+.ms-unit.next { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.ms-unit .bar { width: 100%; margin-top: 8px; }
+.ms-emoji { font-size: 26px; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 16px; background: var(--card2); flex: none; }
+.ms-count { font-weight: 800; color: var(--muted); min-width: 34px; text-align: right; }
+.ms-unit.done .ms-count { color: var(--em); font-size: 18px; }
+.ms-how ul { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); line-height: 1.5; }
+.ms-how b { color: var(--text); }
+.ms-how summary { font-weight: 800; cursor: pointer; }
+.ms-intro { margin: 0 4px 14px; line-height: 1.5; }
+.ms-rule h3 { display: flex; gap: 10px; align-items: center; margin: 0 0 6px; font-size: 16px; }
+.ms-num { width: 26px; height: 26px; border-radius: 9px; background: var(--gold-soft); color: var(--gold); display: grid; place-items: center; font-size: 13px; flex: none; }
+.ms-rule p { margin: 0 0 10px; line-height: 1.5; }
+.ms-ex { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ms-ex b.arabic { font-size: 21px; display: block; }
+.ms-ex small { color: var(--muted); }
+.ms-fusha { font-size: 11px; color: var(--dim) !important; text-align: right; max-width: 90px; }
+.ms-play { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--em); color: #fff; flex: none; transition: transform .15s; font-size: 18px; }
+.ms-play.sm { width: 34px; height: 34px; }
+.ms-play.slow { background: var(--card2); border: 1px solid var(--line2); }
+.ms-play.huge { width: 84px; height: 84px; }
+.ms-play.huge svg { width: 34px; height: 34px; }
+.ms-play.loading { opacity: .55; animation: pulse 1s infinite; }
+.ms-play.playing { transform: scale(1.08); box-shadow: 0 0 0 6px var(--em-soft); }
+.ms-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.ms-actions .btn { flex: 1; min-width: 120px; }
+.ms-list { padding: 4px 14px; }
+.ms-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.ms-row:last-child { border-bottom: 0; }
+.ms-row b.arabic { font-size: 21px; display: block; line-height: 1.6; }
+.ms-row small { display: block; }
+.ms-fr { color: var(--gold); font-weight: 650; font-size: 13px; }
+.ms-fr.big { font-size: 17px; margin-top: 4px; }
+.ms-dialog { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.ms-bub { display: flex; gap: 10px; align-items: flex-start; text-align: left; max-width: 88%; padding: 10px 14px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); transition: transform .2s, border-color .2s; }
+.ms-bub.b { align-self: flex-end; flex-direction: row-reverse; text-align: right; background: var(--card2); }
+.ms-bub.now, .ms-bub.playing { border-color: var(--em); transform: scale(1.02); }
+.ms-bub .arabic { font-size: 21px; line-height: 1.7; }
+.ms-bub small { display: block; }
+.ms-spk { font-size: 24px; flex: none; }
+.ms-wave { color: var(--em); font-weight: 800; letter-spacing: 3px; padding: 6px 0; }
+.ms-stage { display: flex; flex-direction: column; gap: 12px; }
+.ms-learn { text-align: center; padding: 22px 16px; }
+.ms-card-text { text-align: center; }
+.ms-ar { font-size: 34px; line-height: 1.7; font-weight: 700; }
+.ms-en { color: var(--muted); font-size: 16px; margin-top: 6px; }
+.ms-en.big { font-size: 22px; color: var(--text); font-weight: 750; margin: 0; }
+.ms-note { margin-top: 10px; font-size: 13px; color: var(--muted); background: var(--card2); border-radius: 12px; padding: 8px 12px; display: inline-block; }
+.ms-audio { display: flex; gap: 12px; justify-content: center; margin-top: 14px; }
+.ms-audio.center { margin: 10px 0; align-items: center; }
+.ms-q { text-align: center; font-weight: 800; font-size: 17px; margin: 4px 0 0; }
+.ms-choices { display: grid; gap: 8px; }
+.ms-choice { padding: 14px 16px; border-radius: 16px; background: var(--card); border: 1.5px solid var(--line2); font-weight: 700; text-align: left; font-size: 15px; }
+.ms-choice.right { border-color: var(--em); background: var(--em-soft); }
+.ms-choice.wrong { border-color: var(--red); background: var(--red-soft); }
+.ms-reveal { background: var(--card); border-radius: var(--r); padding: 16px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.ms-reveal.hidden { display: none; }
+.ms-prompt { text-align: center; padding: 22px 16px; }
+.speak-check { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.sc-words { font-size: 24px; line-height: 1.8; text-align: center; }
+.speak-check.masked .sc-words { display: none; }
+.sw.ok { color: var(--em); } .sw.near { color: var(--orange); } .sw.wrong { color: var(--red); text-decoration: underline wavy; }
+.sc-row { display: flex; align-items: center; gap: 12px; }
+.sc-mic { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: var(--gold-soft); color: var(--gold); border: 1.5px solid var(--gold); }
+.sc-mic.on { background: var(--red); border-color: var(--red); color: #fff; animation: pulse 1.4s infinite; }
+.sc-heard { font-size: 14px; min-height: 1em; direction: rtl; }
+.masri-chat { padding-bottom: 150px; }
+.masri-chat .chat-list { gap: 14px; }
+.masri-chat .msg-u { align-self: flex-end; max-width: 85%; }
+.msg-a { display: flex; gap: 8px; align-items: flex-start; max-width: 92%; }
+.ms-tav { font-size: 24px; flex: none; margin-top: 4px; }
+.ms-tmsg { background: var(--card); border: 1px solid var(--line); border-radius: 4px 18px 18px 18px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ms-trow { display: flex; gap: 10px; align-items: flex-start; }
+.ms-tar { font-size: 20px; line-height: 1.7; flex: 1; }
+.ms-ten { font-size: 13.5px; }
+.ms-fix { background: var(--orange-soft); border-radius: 10px; padding: 7px 10px; font-size: 13.5px; margin-top: 4px; }
+.ms-tip { background: var(--em-soft); border-radius: 10px; padding: 7px 10px; font-size: 13.5px; }
+.linkish { color: var(--em); font-weight: 700; font-size: 13px; text-align: left; padding: 2px 0; }
+.ms-disc { position: fixed; left: 0; right: 0; bottom: calc(78px + env(safe-area-inset-bottom)); margin: 0; pointer-events: none; }

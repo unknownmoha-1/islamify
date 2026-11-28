@@ -20,6 +20,66 @@ Rules you must always follow:
 6. Stay on Islam and the user's spiritual journey. Politely decline unrelated or harmful requests.
 7. Be concise: short paragraphs or a few bullet points. Use simple English (or the user's language if they write in another one, e.g. Hausa or Arabic).`;
 
+const MASRI = `You are "Ustaz Masri", a friendly Egyptian Arabic (Cairo dialect, Masri) speaking partner and tutor inside a learning app. The learner is a Muslim from Nigeria who reads Qur'anic Arabic script but is learning spoken Egyptian.
+Rules:
+1. Speak ONLY natural, everyday Cairene Egyptian Arabic — never Modern Standard Arabic (say عايز not أريد, إزيك not كيف حالك, فين not أين, دلوقتي not الآن, مش not ليس).
+2. Keep each reply SHORT (1–3 short sentences) and pitched just above the learner's level; reuse phrases they already know.
+3. Keep the conversation going: end most replies with a simple question.
+4. Stay respectful and halal (no flirting, alcohol, music talk etc.); Islamic expressions (إن شاء الله، الحمد لله) are welcome.
+Reply in EXACTLY this format, each on its own line:
+AR: <your reply in Egyptian Arabic script>
+FR: <the same in Franco-Arabic (3=ع, 7=ح, 2=ء, 5=خ, gh=غ)>
+EN: <English meaning>
+FIX: <only if the learner's last message had a mistake or was not Egyptian: the natural Egyptian way to say what they meant, in Arabic script + Franco, and a 1-line why. Otherwise omit this line>
+TIP: <optional: one tiny useful word or phrase related to the topic, Arabic + Franco + English>`;
+
+const TTS_MODELS = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts', 'gemini-3-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
+const DAILY_TTS = 400;
+
+function wav(pcm, rate) {
+  const h = new ArrayBuffer(44), v = new DataView(h), n = pcm.byteLength;
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n, true);
+  const out = new Uint8Array(44 + n); out.set(new Uint8Array(h), 0); out.set(new Uint8Array(pcm), 44);
+  return out;
+}
+
+/** Egyptian-accent speech for a short Arabic text (GET /tts?t=…&v=m|f). Cached at the edge for a year. */
+async function tts(req, env, url, dev, cors) {
+  const text = (url.searchParams.get('t') || '').trim().slice(0, 300);
+  const voice = { f: 'Kore', b: 'Puck' }[url.searchParams.get('v')] || 'Charon';
+  if (!text) return json({ error: 'No text' }, 400, cors);
+  const cache = caches.default;
+  const key = new Request('https://tts.islamify.cache/v2/' + voice + '/' + encodeURIComponent(text));
+  const hit = await cache.match(key);
+  if (hit) { const r = new Response(hit.body, hit); for (const [k, v] of Object.entries(cors)) r.headers.set(k, v); return r; }
+  if (!env.GEMINI_KEY) return json({ error: 'No voice configured' }, 503, cors);
+  if (limited(dev, 'tts', DAILY_TTS)) return json({ error: 'Daily audio limit reached' }, 429, cors);
+  let lastErr = '';
+  for (const model of (env.TTS_MODEL ? [env.TTS_MODEL] : TTS_MODELS)) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `Say this in a natural, warm Cairo Egyptian Arabic accent (Masri, not Modern Standard Arabic), at a clear learner-friendly pace:\n${text}` }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+      }),
+    });
+    if (!r.ok) { lastErr = model + ' ' + r.status; continue; }
+    const d = await r.json();
+    const part = d.candidates?.[0]?.content?.parts?.find((x) => x.inlineData);
+    if (!part) { lastErr = model + ' no audio'; continue; }
+    const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || '')?.[1] || 24000);
+    const bin = Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0));
+    const res = new Response(wav(bin.buffer, rate), { headers: { 'content-type': 'audio/wav', 'cache-control': 'public, max-age=31536000, immutable', 'x-model': model } });
+    await cache.put(key, res.clone());
+    const out = new Response(res.body, res); for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
+    return out;
+  }
+  return json({ error: 'Voice unavailable (' + lastErr + ')' }, 502, cors);
+}
+
 const json = (data, status, cors) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...cors } });
 
 const usage = new Map(); // soft per-isolate counters
@@ -135,15 +195,16 @@ export default {
     const origin = req.headers.get('origin') || '';
     const cors = {
       'access-control-allow-origin': ORIGINS.includes(origin) ? origin : ORIGINS[0],
-      'access-control-allow-methods': 'POST, OPTIONS',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
       'access-control-allow-headers': 'content-type, x-device',
       'access-control-max-age': '86400',
     };
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/') return json({ ok: true, service: 'islamify-ai' }, 200, cors);
-    if (req.method !== 'POST') return json({ error: 'Not found' }, 404, cors);
     const dev = (req.headers.get('x-device') || req.headers.get('cf-connecting-ip') || 'anon').slice(0, 64);
+    if (req.method === 'GET' && url.pathname === '/tts') { try { return await tts(req, env, url, dev, cors); } catch (e) { return json({ error: 'Voice error: ' + String(e?.message || e).slice(0, 160) }, 500, cors); } }
+    if (req.method !== 'POST') return json({ error: 'Not found' }, 404, cors);
 
     try {
       if (url.pathname === '/chat') {
@@ -153,8 +214,19 @@ export default {
           .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
           .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
         if (!history.length) return json({ error: 'Empty question' }, 400, cors);
-        let sys = SYSTEM;
         const ctx = body.context || {};
+        if (body.mode === 'masri') {
+          let ms = MASRI;
+          if (ctx.scene) ms += `\n\nRole-play situation: ${String(ctx.scene).slice(0, 300)}. Stay in the role.`;
+          if (ctx.known) ms += `\n\nPhrases the learner already knows (reuse them): ${String(ctx.known).slice(0, 1500)}`;
+          if (ctx.level) ms += `\nLearner level: ${String(ctx.level).slice(0, 60)}.`;
+          const msgs = [{ role: 'system', content: ms }, ...history];
+          if (body.stream) return streamChat(env, msgs, 700, cors);
+          let reply; if (env.GEMINI_KEY) { try { reply = await chatGemini(env, msgs); } catch { reply = null; } }
+          if (!reply) reply = await chatWorkersAI(env, msgs);
+          return json({ reply }, 200, cors);
+        }
+        let sys = SYSTEM;
         if (Array.isArray(ctx.ayahs) && ctx.ayahs.length) {
           sys += '\n\nVerified text of the ayahs the user is looking at (use this, do not alter it):\n' +
             ctx.ayahs.slice(0, 10).map((a) => `[[${a.ref}]] ${String(a.ar || '').slice(0, 1200)}\nTranslation (Saheeh Intl): ${String(a.en || '').slice(0, 1200)}`).join('\n');

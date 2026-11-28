@@ -26,11 +26,11 @@ export const ai = {
   get enabled() { return !!AI_BASE && LS.get('ai:off', false) !== true; },
   async chat(messages, context) { return (await call('/chat', { messages, context })).reply; },
   /** Streams the answer: onDelta(textSoFar) is called as words arrive. Resolves with the full text. */
-  async chatStream(messages, context, onDelta, signal) {
+  async chatStream(messages, context, onDelta, signal, extra) {
     const res = await fetch(AI_BASE + '/chat', {
       method: 'POST', signal,
       headers: { 'content-type': 'application/json', 'x-device': deviceId() },
-      body: JSON.stringify({ messages, context, stream: true }),
+      body: JSON.stringify({ messages, context, stream: true, ...(extra || {}) }),
     });
     if (!res.ok || !res.body) {
       let data = {}; try { data = await res.json(); } catch { /* ignore */ }

@@ -24,6 +24,7 @@ export default function more(root) {
       link('#/fasting', 'moon', 'Fasting & Ramadan', 'Suhoor alarms, sunnah fasts, Hijri date', 'gold'),
       link('#/learn', 'book', 'Learn', 'Wudu, salah step by step, 40 Hadith', 'green'),
       link('#/memorize', 'brain', 'Memorize', 'Adhkar, duas and hadith by heart', 'violet'),
+      link('#/masri', 'wave', 'Egyptian Arabic', 'Speak Masri: phrases, dialogues, AI tutor', 'gold'),
       link('#/mosque', 'mosque', 'Mosque habit', 'Check in at the mosque, iqamah, streak', 'green'),
       link('#/report', 'target', 'Weekly report', 'How your week went + one focus', 'violet'),
       link('#/qibla', 'compass', 'Qibla direction', 'Compass to the Kaaba', 'blue')),

@@ -1,7 +1,7 @@
 {
-  "version": 4,
+  "version": 5,
   "base": "https://unknownmoha-1.github.io/islamify/",
-  "notes": "Islamify 4.0: mosque check-in with location, iqamah reminders, live countdown, can't log prayers before their time, make-up prayers per prayer, page-a-day hifz with revision, memorize adhkar & hadith, new AI chat with streaming, history and settings, better recitation listening",
+  "notes": "Islamify 4.1: Learn Egyptian Arabic — 171 everyday phrases with an Egyptian voice, listen & speak quizzes with spaced review, dialogues, Fusha→Masri rules and an AI speaking tutor",
   "apkVersion": 4,
   "apkPath": "apk/Islamify.apk",
   "minNative": 2

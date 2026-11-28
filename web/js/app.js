@@ -15,6 +15,7 @@ import askPage from './pages/ask.js';
 import learnHome, { learnTopic } from './pages/learn.js';
 import mosquePage, { checkIn } from './pages/mosque.js';
 import memorizeHome, { memorizeSession } from './pages/memorize.js';
+import masriHome, { masriRules, masriUnit, masriDialog, masriSession, masriTutor } from './pages/masri.js';
 import { todayKey } from './store.js';
 import { syncFastDays } from './fasting.js';
 import { autoBackup } from './backup.js';
@@ -49,6 +50,12 @@ const ROUTES = [
   [/^\/checkin\/(\d)$/, (root, i) => { location.replace('#/'); setTimeout(() => checkIn(todayKey(), Number(i), () => bus.emit('store', 'log')), 400); }, 'home'],
   [/^\/memorize$/, memorizeHome, 'quran'],
   [/^\/memorize\/(\w+)\/([\w-]+)$/, memorizeSession, 'quran', 'immersive'],
+  [/^\/masri$/, masriHome, 'more'],
+  [/^\/masri\/rules$/, masriRules, 'more'],
+  [/^\/masri\/unit\/(\w+)$/, masriUnit, 'more'],
+  [/^\/masri\/dialog\/(\w+)$/, masriDialog, 'more'],
+  [/^\/masri\/(today|learn|practice)(?:\/(\w+))?$/, masriSession, 'more', 'immersive'],
+  [/^\/masri\/tutor\/(\w+)$/, masriTutor, 'more', 'immersive'],
 ];
 
 const TABS = [
