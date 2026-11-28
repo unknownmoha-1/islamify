@@ -1,11 +1,11 @@
 {
- "version": 2,
+ "version": 3,
  "base": "https://unknownmoha-1.github.io/islamify/",
  "notes": "Islamify 3.0: recitation mistake flagging, Ask Islamify AI, fasting & Ramadan with suhoor alarms, Hausa translation, word-by-word, Learn, offline audio, backup, home widget, adhan sound picker",
  "apkVersion": 3,
  "apkPath": "apk/Islamify.apk",
  "minNative": 2,
- "built": "2026-11-28T03:16:32.601Z",
+ "built": "2026-11-28T03:30:53.821Z",
  "files": {
   "css/app.css": "cfb108893b2333723b8d57665d8cf91fed95e521",
   "css/fonts.css": "764113067c754f93cddb84d85b2c6360de55474f",
@@ -35,7 +35,7 @@
   "js/fasting.js": "9b7522fff4f682c0517b2f80f21301028abda503",
   "js/hifz-core.js": "1dc575923e3b9e8f67d5d6d6aa600b81438fb58b",
   "js/pages/adhkar.js": "e21cc68287f86f07e61d560695996f4f2e6cecf6",
-  "js/pages/ask.js": "d5795d31df9dbbb1883597e2d616499c1bd89f13",
+  "js/pages/ask.js": "7e9535c5f792c0432c41a4aeec0293a2ca354a60",
   "js/pages/fasting.js": "50bde7d1f119f5219385a60acdf880ca046c73b9",
   "js/pages/hifz.js": "74075431678bdbb4b7431d274699318f194e0839",
   "js/pages/learn.js": "392809602f69fcab84e0d2d8a7d9cdc46fca345d",

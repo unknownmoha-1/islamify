@@ -24,6 +24,8 @@ function mdLite(s) {
     .replace(/(^|\n)[*-] (.+)/g, '$1<span class="li">• $2</span>')
     .replace(/(^|\n)(\d+)\. (.+)/g, '$1<span class="li">$2. $3</span>')
     .replace(/\[\[(\d{1,3}):(\d{1,3})(?:-(\d{1,3}))?\]\]/g, (m, s, a, b) => `<button class="vref" data-s="${s}" data-a="${a}" data-b="${b || a}">${s}:${a}${b ? '–' + b : ''}</button>`)
+    .replace(/(^|\n)\s*(?:-{3,}|\*{3,}|_{3,})\s*(?=\n|$)/g, '$1')
+    .replace(/\*(?!\s)([^*\n]+?)\*/g, '<i>$1</i>')
     .replace(/<\/span>\n+/g, '</span>')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/\n/g, '<br>');

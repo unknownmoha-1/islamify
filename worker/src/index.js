@@ -4,7 +4,8 @@
 // Optional: set a GEMINI_KEY secret to answer chat with Google Gemini instead.
 
 const CHAT_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/zai-org/glm-4.7-flash'];
-const WHISPER = '@cf/openai/whisper-large-v3-turbo';
+const GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-flash-lite-latest']; // used when the GEMINI_KEY secret is set
+const WHISPER ='@cf/openai/whisper-large-v3-turbo';
 const ORIGINS = ['https://app.islamify.local', 'https://unknownmoha-1.github.io', 'http://localhost:5173'];
 const DAILY_CHAT = 120, DAILY_AUDIO = 60; // per device, soft limits
 
@@ -52,14 +53,25 @@ async function chatWorkersAI(env, messages) {
 async function chatGemini(env, messages) {
   const sys = messages.find((m) => m.role === 'system')?.content;
   const contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL || 'gemini-flash-latest'}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature: 0.4, maxOutputTokens: 900 } }),
-  });
-  if (!r.ok) throw new Error('Gemini ' + r.status);
-  const d = await r.json();
-  return d.candidates?.[0]?.content?.parts?.map((p) => p.text).join('').trim();
+  const models = env.GEMINI_MODEL ? [env.GEMINI_MODEL] : GEMINI_MODELS;
+  let lastErr;
+  for (const model of models) {
+    try {
+      const gen = { temperature: 0.4, maxOutputTokens: 2048 };
+      if (/gemini-3/.test(model)) gen.thinkingConfig = { thinkingLevel: 'low' };
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: gen }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!r.ok) throw new Error('Gemini ' + model + ' ' + r.status);
+      const d = await r.json();
+      const text = d.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
+      if (text) return text;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('Gemini gave no answer');
 }
 
 export default {

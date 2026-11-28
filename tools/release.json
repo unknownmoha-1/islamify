@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "base": "https://unknownmoha-1.github.io/islamify/",
   "notes": "Islamify 3.0: recitation mistake flagging, Ask Islamify AI, fasting & Ramadan with suhoor alarms, Hausa translation, word-by-word, Learn, offline audio, backup, home widget, adhan sound picker",
   "apkVersion": 3,
