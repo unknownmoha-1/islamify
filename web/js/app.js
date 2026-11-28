@@ -6,13 +6,16 @@ import { clearCache } from './prayers.js';
 import today from './pages/today.js';
 import prayer, { prayerSettings } from './pages/prayer.js';
 import quranHome, { reader } from './pages/quran.js';
-import hifzHome, { hifzSetup, hifzSession, recitePage } from './pages/hifz.js';
+import hifzHome, { hifzSetup, hifzSession, recitePage, hifzRevise } from './pages/hifz.js';
 import adhkarHome, { adhkarSession, tasbih } from './pages/adhkar.js';
 import more, { reminders, appearance, about, qibla, welcome, backupPage } from './pages/more.js';
 import fastingPage from './pages/fasting.js';
 import reportPage from './pages/report.js';
 import askPage from './pages/ask.js';
 import learnHome, { learnTopic } from './pages/learn.js';
+import mosquePage, { checkIn } from './pages/mosque.js';
+import memorizeHome, { memorizeSession } from './pages/memorize.js';
+import { todayKey } from './store.js';
 import { syncFastDays } from './fasting.js';
 import { autoBackup } from './backup.js';
 
@@ -25,6 +28,7 @@ const ROUTES = [
   [/^\/hifz$/, hifzHome, 'quran'],
   [/^\/hifz\/setup$/, hifzSetup, 'quran'],
   [/^\/hifz\/session$/, hifzSession, 'quran', 'immersive'],
+  [/^\/hifz\/revise$/, hifzRevise, 'quran', 'immersive'],
   [/^\/recite\/(\d+)(?:\/(\d+))?$/, recitePage, 'quran', 'immersive'],
   [/^\/adhkar$/, adhkarHome, 'adhkar'],
   [/^\/adhkar\/(\w+)$/, adhkarSession, 'adhkar'],
@@ -41,6 +45,10 @@ const ROUTES = [
   [/^\/learn$/, learnHome, 'more'],
   [/^\/learn\/([\w-]+)$/, learnTopic, 'more'],
   [/^\/settings\/backup$/, backupPage, 'more'],
+  [/^\/mosque$/, mosquePage, 'prayer'],
+  [/^\/checkin\/(\d)$/, (root, i) => { location.replace('#/'); setTimeout(() => checkIn(todayKey(), Number(i), () => bus.emit('store', 'log')), 400); }, 'home'],
+  [/^\/memorize$/, memorizeHome, 'quran'],
+  [/^\/memorize\/(\w+)\/([\w-]+)$/, memorizeSession, 'quran', 'immersive'],
 ];
 
 const TABS = [

@@ -25,7 +25,8 @@ export function buildOrder(surahs, meta) {
 }
 
 export function setPlan(h, plan, meta) {
-  h.plan = { id: plan.id, title: plan.title, surahs: plan.surahs, perDay: h.plan?.perDay || 3, started: h.plan?.started || todayKey() };
+  h.plan = { id: plan.id, title: plan.title, surahs: plan.surahs, perDay: h.plan?.perDay || 3, unit: h.plan?.unit || 'ayahs', pages: h.plan?.pages || 1, started: h.plan?.started || todayKey() };
+  h.today = null;
   h.order = buildOrder(plan.surahs, meta);
   saveH(h);
 }
@@ -46,7 +47,10 @@ export function todaySession(h) {
   const today = todayKey();
   const perDay = h.plan?.perDay || 3;
   const doneNew = h.log[today]?.n || 0;
-  const newItems = nextNew(h, Math.max(0, perDay - doneNew));
+  // A page-based (or custom-amount) plan stores today's picked ayahs; otherwise take the next N.
+  const newItems = h.today?.date === today && h.today.items
+    ? h.today.items.filter((g) => !h.items[g])
+    : h.plan?.unit === 'pages' ? nextNew(h, Math.max(0, Math.round(7 * (h.plan.pages || 1)) - doneNew)) : nextNew(h, Math.max(0, perDay - doneNew));
   const reviews = Object.entries(h.items)
     .filter(([, it]) => it.due <= today && it.last !== today)
     .map(([g]) => Number(g))
@@ -121,4 +125,101 @@ export function stats(h) {
     total: h.order?.length || 0,
     inPlan: h.order ? h.order.filter((g) => h.items[g]).length : 0,
   };
+}
+
+// ---------------- Page-based plan, flexible daily amount, revision rotation ----------------
+
+/** Page number (1–604) of a global ayah index, using meta.pages = [[surah, ayah] start of each page]. */
+export function pageOfG(meta, g) {
+  const p = meta.pages;
+  let lo = 0, hi = p.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    const [s, a] = p[mid];
+    if (meta.surahs[s - 1].start + a - 1 <= g) lo = mid; else hi = mid - 1;
+  }
+  return lo + 1;
+}
+export function pageRange(meta, page) {
+  const [s, a] = meta.pages[page - 1];
+  const from = meta.surahs[s - 1].start + a - 1;
+  let to = meta.total;
+  if (page < meta.pages.length) { const [s2, a2] = meta.pages[page]; to = meta.surahs[s2 - 1].start + a2 - 2; }
+  return [from, to];
+}
+
+/** Ayah weights = letters in each ayah (so "half a page" means half the text, not half the ayahs). */
+export function ayahWeights(clean) {
+  const w = [0];
+  clean.forEach((s) => s.forEach((a) => w.push(a.replace(/\s/g, '').length)));
+  return w; // index by global ayah number
+}
+
+/** Today's amount: { unit: 'pages'|'ayahs', value } — the plan default, or what you picked for today. */
+export function todayAmount(h) {
+  const t = h.today;
+  if (t && t.date === todayKey() && t.amount) return t.amount;
+  return h.plan?.unit === 'pages' ? { unit: 'pages', value: h.plan.pages || 1 } : { unit: 'ayahs', value: h.plan?.perDay || 3 };
+}
+
+/** Pick today's new ayahs for an amount, continuing from where you are in the plan. */
+export function planToday(h, meta, weights, amount) {
+  const today = todayKey();
+  if (h.today?.date === today && JSON.stringify(h.today.amount) === JSON.stringify(amount) && h.today.items?.length) return h.today.items;
+  const learnedToday = (h.log[today]?.n || 0);
+  let items;
+  if (amount.unit === 'ayahs') items = nextNew(h, Math.max(0, amount.value - learnedToday));
+  else {
+    const avgPage = (weights.reduce((a, b) => a + b, 0)) / 604;
+    let target = amount.value * avgPage;
+    items = [];
+    let acc = 0;
+    for (const g of h.order || []) {
+      if (h.items[g]) continue;
+      if (items.length && acc >= target * 0.92) break;
+      items.push(g); acc += weights[g] || 0;
+      // stop cleanly at a page end if we're close to the target
+      if (acc >= target * 0.8 && pageOfG(meta, g + 1) !== pageOfG(meta, g)) break;
+      if (items.length >= 60) break;
+    }
+  }
+  h.today = { date: today, amount, items };
+  saveH(h);
+  return items;
+}
+
+/** Pages you have fully (or 80%+) memorized, in mushaf order. */
+export function memorizedPages(h, meta) {
+  const out = [];
+  for (let p = 1; p <= 604; p++) {
+    const [a, b] = pageRange(meta, p);
+    let have = 0;
+    for (let g = a; g <= b; g++) if (h.items[g]) have++;
+    if (have && have / (b - a + 1) >= 0.8) out.push(p);
+  }
+  return out;
+}
+
+/** Revision (muraja'ah): read through everything you've memorized in a rotation. */
+export function revisionToday(h, meta) {
+  const pages = memorizedPages(h, meta);
+  if (!pages.length) return { pages: [], all: 0, cycleDays: 0 };
+  const r = h.rev || { ptr: 0, perDay: 0 };
+  const perDay = r.perDay || Math.max(1, Math.min(20, Math.ceil(pages.length / 7)));
+  const today = todayKey();
+  if (r.last === today && r.lastPages) return { pages: r.lastPages, done: true, all: pages.length, perDay, cycleDays: Math.ceil(pages.length / perDay) };
+  const start = r.ptr % pages.length;
+  const list = [];
+  for (let k = 0; k < Math.min(perDay, pages.length); k++) list.push(pages[(start + k) % pages.length]);
+  return { pages: list, done: false, all: pages.length, perDay, cycleDays: Math.ceil(pages.length / perDay) };
+}
+export function finishRevision(h, pages) {
+  const r = h.rev || { ptr: 0, perDay: 0 };
+  r.ptr = (r.ptr || 0) + pages.length;
+  r.last = todayKey();
+  r.lastPages = pages;
+  r.total = (r.total || 0) + pages.length;
+  h.rev = r;
+  dayLog(h).r += 0;
+  saveH(h);
 }

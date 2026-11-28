@@ -27,6 +27,10 @@ final class Speech implements RecognitionListener {
     private String lang = "ar-SA";
     private long lastRms;
     String pendingLang;
+    private volatile ArrayList<String> hints = new ArrayList<>();
+
+    /** Words/phrases expected next; Android 13+ biases recognition towards them. */
+    void setHints(ArrayList<String> h) { hints = h == null ? new ArrayList<>() : h; }
 
     Speech(MainActivity a) { this.a = a; }
 
@@ -55,7 +59,8 @@ final class Speech implements RecognitionListener {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !hints.isEmpty()) i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(hints));
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 20000L);
@@ -123,7 +128,7 @@ final class Speech implements RecognitionListener {
     public void onResults(Bundle b) {
         ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         send("final", r != null && !r.isEmpty() ? r.get(0) : "", r);
-        if (active) restart(150);
+        if (active) restart(60);
     }
 
     @Override
@@ -133,7 +138,7 @@ final class Speech implements RecognitionListener {
             case SpeechRecognizer.ERROR_NO_MATCH:
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
                 send("final", "", null);
-                restart(150);
+                restart(60);
                 break;
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
             case SpeechRecognizer.ERROR_CLIENT:

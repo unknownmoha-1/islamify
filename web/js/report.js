@@ -12,11 +12,11 @@ export function weekStats(end = todayKey()) {
   const done = native.getDone(start, 7);
   const H = getH();
   const fl = fastLog();
-  let onTime = 0, jamaah = 0, late = 0, missed = 0, unlogged = 0, adhkarDays = 0, ayahsRead = 0, learned = 0, reviewed = 0, fasts = 0;
+  let onTime = 0, jamaah = 0, mosque = 0, late = 0, missed = 0, unlogged = 0, adhkarDays = 0, ayahsRead = 0, learned = 0, reviewed = 0, fasts = 0;
   for (let i = 0; i < 7; i++) {
     const k = addDays(start, i);
     const l = log[k] || [];
-    FIVE.forEach((p) => { const v = l[p] || 0; if (v === 1) onTime++; else if (v === 2) { onTime++; jamaah++; } else if (v === 3) late++; else if (v === 4) missed++; else unlogged++; });
+    FIVE.forEach((p) => { const v = l[p] || 0; if (v === 1) onTime++; else if (v === 2 || v === 5 || v === 6) { onTime++; jamaah++; if (v >= 5) mosque++; } else if (v === 3) late++; else if (v === 4) missed++; else unlogged++; });
     const d = done[k] || {};
     if (d.morning || d.evening) adhkarDays++;
     ayahsRead += LS.get('quran:read:' + k, []).length;
@@ -25,9 +25,9 @@ export function weekStats(end = todayKey()) {
   }
   // Prayer that slipped most often
   const slips = [0, 0, 0, 0, 0, 0];
-  for (let i = 0; i < 7; i++) { const l = log[addDays(start, i)] || []; FIVE.forEach((p) => { if (!(l[p] === 1 || l[p] === 2)) slips[p]++; }); }
+  for (let i = 0; i < 7; i++) { const l = log[addDays(start, i)] || []; FIVE.forEach((p) => { if (![1, 2, 5, 6].includes(l[p])) slips[p]++; }); }
   const worst = FIVE.reduce((a, b) => (slips[b] > slips[a] ? b : a), FIVE[0]);
-  return { onTime, jamaah, late, missed, unlogged, adhkarDays, ayahsRead, learned, reviewed, fasts, worst, worstCount: slips[worst] };
+  return { onTime, jamaah, mosque, late, missed, unlogged, adhkarDays, ayahsRead, learned, reviewed, fasts, worst, worstCount: slips[worst] };
 }
 
 const PN = ['Fajr', '', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
@@ -48,7 +48,7 @@ export function reportCard(onClose) {
       onClose ? h('button', { class: 'icon-btn ghost', onclick: onClose }, icon('x', 18)) : null),
     h('div', { class: 'rp-bar' }, h('i', { class: 'ok', style: { width: (w.onTime / 35) * 100 + '%' } }), h('i', { class: 'late', style: { width: (w.late / 35) * 100 + '%' } }), h('i', { class: 'miss', style: { width: (w.missed / 35) * 100 + '%' } })),
     h('div', { class: 'rp-grid' },
-      cell('mosque', w.jamaah, 'in jama\'ah'),
+      cell('mosque', w.jamaah, w.mosque ? `jama'ah · ${w.mosque} at mosque` : 'in jama\'ah'),
       cell('sunrise', `${w.adhkarDays}/7`, 'adhkar days'),
       cell('book', w.ayahsRead, 'ayahs read'),
       cell('brain', w.learned, 'ayahs memorized'),

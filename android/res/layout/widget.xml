@@ -12,6 +12,8 @@
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end">
             <TextView android:id="@+id/time" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" />
+            <Chronometer android:id="@+id/count" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="#FFE5C16F" android:textSize="12sp" android:textStyle="bold" />
             <TextView android:id="@+id/place" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:textColor="#99FFFFFF" android:textSize="11sp" android:maxLines="1" />
         </LinearLayout>

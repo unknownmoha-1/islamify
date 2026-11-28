@@ -1,8 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "base": "https://unknownmoha-1.github.io/islamify/",
-  "notes": "Islamify 3.0: recitation mistake flagging, Ask Islamify AI, fasting & Ramadan with suhoor alarms, Hausa translation, word-by-word, Learn, offline audio, backup, home widget, adhan sound picker",
-  "apkVersion": 3,
+  "notes": "Islamify 4.0: mosque check-in with location, iqamah reminders, live countdown, can't log prayers before their time, make-up prayers per prayer, page-a-day hifz with revision, memorize adhkar & hadith, new AI chat with streaming, history and settings, better recitation listening",
+  "apkVersion": 4,
   "apkPath": "apk/Islamify.apk",
   "minNative": 2
 }

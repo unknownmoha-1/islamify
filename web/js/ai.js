@@ -25,5 +25,33 @@ async function call(path, body, type) {
 export const ai = {
   get enabled() { return !!AI_BASE && LS.get('ai:off', false) !== true; },
   async chat(messages, context) { return (await call('/chat', { messages, context })).reply; },
+  /** Streams the answer: onDelta(textSoFar) is called as words arrive. Resolves with the full text. */
+  async chatStream(messages, context, onDelta, signal) {
+    const res = await fetch(AI_BASE + '/chat', {
+      method: 'POST', signal,
+      headers: { 'content-type': 'application/json', 'x-device': deviceId() },
+      body: JSON.stringify({ messages, context, stream: true }),
+    });
+    if (!res.ok || !res.body) {
+      let data = {}; try { data = await res.json(); } catch { /* ignore */ }
+      throw new Error(data.error || (res.status === 429 ? 'Daily free limit reached — try again tomorrow' : 'Service unavailable (' + res.status + ')'));
+    }
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '', text = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const ev = buf.slice(0, i).trim(); buf = buf.slice(i + 2);
+        if (!ev.startsWith('data:')) continue;
+        const d = JSON.parse(ev.slice(5));
+        if (d.error) throw new Error(d.error);
+        if (d.t) { text += d.t; onDelta?.(text); }
+      }
+    }
+    return text;
+  },
   async transcribe(blob) { return (await call('/transcribe', blob, blob.type || 'audio/webm')).text || ''; },
 };

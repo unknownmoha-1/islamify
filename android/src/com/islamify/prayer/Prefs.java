@@ -20,10 +20,19 @@ final class Prefs {
 
     static final String[] INT_KEYS = {"method", "asr", "jumMode", "jumPreMode", "jumPre",
             "hbCheck", "hbMorning", "hbEvening", "hbSleep", "hbHifz", "hbKahf", "hbFast",
-            "suhoorMode", "suhoorMin", "iftarAlert"};
-    static final int[] INT_DEFS = {0, 0, 2, 2, 60, 1, 1, 1, 1, 1, 1, 0, 2, 45, 1};
-    static final String[] STR_KEYS = {"jumTime", "lat", "lng", "place", "sleepTime", "hifzTime", "fastDays"};
-    static final String[] STR_DEFS = {"", "", "", "", "22:30", "", ""};
+            "suhoorMode", "suhoorMin", "iftarAlert",
+            "mosqueOn", "mosqueRemind", "mosqueMask", "walkMin", "mosquePrep"};
+    static final int[] INT_DEFS = {0, 0, 2, 2, 60, 1, 1, 1, 1, 1, 1, 0, 2, 45, 1, 0, 1, 61, 3, 5};
+    static final String[] STR_KEYS = {"jumTime", "lat", "lng", "place", "sleepTime", "hifzTime", "fastDays", "iqamah"};
+    static final String[] STR_DEFS = {"", "", "", "", "22:30", "", "", ""};
+    static final int[] DEF_IQAMAH = {20, 0, 15, 10, 5, 15};
+
+    /** Minutes after the adhan when the mosque's jama'ah starts. */
+    static int iqamah(SharedPreferences p, int i) {
+        String[] a = s(p, "iqamah").split(",");
+        try { if (i < a.length && !a[i].trim().isEmpty()) return Math.max(0, Math.min(90, Integer.parseInt(a[i].trim()))); } catch (Exception ignored) { }
+        return DEF_IQAMAH[i];
+    }
     static final String[] HABITS = {"morning", "evening", "sleep", "hifz", "quran", "kahf", "fast"};
 
     static SharedPreferences get(Context c) {

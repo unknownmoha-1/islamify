@@ -30,6 +30,10 @@ export default function adhkarHome(root) {
         isDone ? h('span', { class: 'cat-tag ok' }, icon('check', 12), 'Done') : null,
         h('b', null, c.title), h('div', { class: 'arabic cat-ar' }, c.ar), h('small', null, `${list.length} adhkar${CORE[c.id] ? (modeOf(c.id) === 'short' ? ' · ~3 min' : ' · full') : ''} · ${c.when}`));
     })),
+    h('a', { class: 'card tasbih-cta', href: '#/memorize' },
+      h('div', { class: 'cat-ic' }, icon('brain', 24)),
+      h('div', { class: 'grow' }, h('b', null, 'Learn adhkar by heart'), h('small', { class: 'muted' }, 'Say them from memory — the app listens and checks')),
+      icon('right', 20, 'chev')),
     h('a', { class: 'card tasbih-cta', href: '#/tasbih' },
       h('div', { class: 'cat-ic' }, icon('beads', 24)),
       h('div', { class: 'grow' }, h('b', null, 'Tasbih counter'), h('small', { class: 'muted' }, `${total} dhikr today`)),

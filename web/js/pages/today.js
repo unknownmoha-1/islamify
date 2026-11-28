@@ -1,7 +1,9 @@
 import { h, icon, ring, toast, celebrate, haptic, sheet } from '../ui.js';
 import { native, onNative } from '../bridge.js';
 import { todayKey, addDays, fmtTime, fmtDur, hijri, greeting, profile, bus, LS } from '../store.js';
-import { windows, day, FIVE, NAMES, STATUS, nameOf, timeOf, logRange, prayerStreak, setStatus } from '../prayers.js';
+import { windows, day, FIVE, NAMES, STATUS, nameOf, timeOf, logRange, prayerStreak, setStatus, canLog, isPrayed, isOnTime } from '../prayers.js';
+import { checkIn, mosqueCard } from './mosque.js';
+import { mosqueCfg, isGoal, iqamahOf } from '../mosque.js';
 import { heroSVG, phaseFor } from '../scene.js';
 import { reminderFor } from '../content.js';
 import { getH, todaySession, stats as hifzStats } from '../hifz-core.js';
@@ -10,15 +12,24 @@ import { isFastDay, isRamadan, sunnahFor, togglePlan, logFast, fastLog, ramadanI
 import { reportCard } from '../report.js';
 
 export function statusSheet(key, i, d, after) {
+  if (!canLog(key, i)) {
+    toast(`${nameOf(d, i)} hasn't started yet — it begins at ${fmtTime(timeOf(d, i))}`);
+    haptic(30);
+    return;
+  }
+  const cur = (native.getLog(key, 1)[key] || [])[i] || 0;
   sheet((close) => {
-    const opts = [[1, 'Prayed on time', 'check'], [2, 'Prayed in jama\'ah', 'mosque'], [3, 'Prayed late (qada)', 'refresh'], [4, 'Missed', 'x'], [0, 'Clear', 'minus']];
+    const opts = [[1, 'Prayed on time', 'check'], [2, "Jama'ah at home / elsewhere", 'user'], ['mosque', 'At the mosque', 'mosque'], [3, 'Prayed late (made up)', 'refresh'], [4, 'Missed — owe it', 'x'], [0, 'Clear', 'minus']];
     return h('div', { class: 'sheet-list' }, opts.map(([s, label, ic]) =>
       h('button', {
-        class: 'sheet-item st-' + s, onclick: () => {
-          setStatus(key, i, s); haptic(15); close(); after?.(s);
-          if (s === 1 || s === 2) toast(`${nameOf(d, i)} logged — may Allah accept it`);
+        class: 'sheet-item st-' + s + (s === cur || (s === 'mosque' && (cur === 5 || cur === 6)) ? ' on' : ''), onclick: () => {
+          close();
+          if (s === 'mosque') { checkIn(key, i, after); return; }
+          setStatus(key, i, s); haptic(15); after?.(s);
+          if (isOnTime(s)) toast(`${nameOf(d, i)} logged — may Allah accept it`);
+          if (s === 4) toast('Added to your make-up prayers');
         },
-      }, h('span', { class: 'si-ic' }, icon(ic, 20)), label)));
+      }, h('span', { class: 'si-ic' }, icon(ic, 20)), label, (s === cur || (s === 'mosque' && (cur === 5 || cur === 6))) ? icon('check', 16, 'tick') : null)));
   }, { title: `${nameOf(d, i)} · ${key === todayKey() ? 'Today' : key}` });
 }
 
@@ -62,10 +73,13 @@ export default function today(root) {
   const nextName = h('div', { class: 'hero-next-name' });
   const nextTime = h('div', { class: 'hero-next-time' });
   const countdown = h('div', { class: 'hero-count' });
+  const iqLine = h('div', { class: 'hero-iq' });
+  const nowBar = h('div', { class: 'hero-now hidden' }, h('div', { class: 'hn-text' }), h('div', { class: 'hn-bar' }, h('i')));
+  const mcfg = mosqueCfg();
   const dots = h('div', { class: 'hero-dots' }, FIVE.map((i) => {
     const st = todayLog[i];
-    return h('button', { class: 'hdot ' + STATUS[st].cls + (W.current?.key === tk && W.current?.i === i ? ' now' : ''), onclick: () => statusSheet(tk, i, T, rerender) },
-      h('span', { class: 'hdot-c' }, st === 1 || st === 2 ? icon('check', 14) : st === 4 ? icon('x', 14) : ''),
+    return h('button', { class: 'hdot ' + STATUS[st].cls + (W.current?.key === tk && W.current?.i === i ? ' now' : '') + (timeOf(T, i) > now ? ' future' : ''), onclick: () => statusSheet(tk, i, T, rerender) },
+      h('span', { class: 'hdot-c' }, st === 5 || st === 6 ? icon('mosque', 13) : isPrayed(st) ? icon('check', 14) : st === 4 ? icon('x', 14) : ''),
       h('small', null, nameOf(T, i).replace('Jumu\'ah', 'Jumu\'ah')),
       h('b', null, fmtTime(timeOf(T, i))));
   }));
@@ -75,17 +89,48 @@ export default function today(root) {
         h('div', { class: 'hero-greet' }, `${greeting()}${p.name ? ', ' + p.name : ''}`),
         h('div', { class: 'hero-date' }, `${hijriLabel(tk)} · ${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })}`)),
       h('a', { class: 'icon-btn glass', href: '#/more' }, icon('settings', 20))),
-    h('div', { class: 'hero-mid' }, h('div', { class: 'hero-label' }, 'Next prayer'), nextName, nextTime, countdown,
+    h('div', { class: 'hero-mid' }, h('div', { class: 'hero-label' }, 'Next prayer'), nextName, nextTime, h('div', { class: 'hero-count-row' }, countdown, iqLine), nowBar,
       h('div', { class: 'hero-place' }, icon('pin', 13), s.place || `${s.lat}, ${s.lng}`,
         ram.now ? h('span', { class: 'hero-chip' }, `Ramadan · day ${ram.day}`) : ram.startsIn && ram.startsIn <= 40 ? h('a', { class: 'hero-chip', href: '#/fasting' }, `Ramadan in ${ram.startsIn} days`) : null)),
     dots));
 
+  const clock = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60; return (hh ? hh + ':' + String(mm).padStart(2, '0') : mm) + ':' + String(ss).padStart(2, '0'); };
   function tick() {
-    const w = windows(Date.now());
+    const t = Date.now();
+    const w = windows(t);
     if (!w.next) return;
+    const left = w.next.time - t;
     nextName.textContent = nameOf(w.next.d, w.next.i);
     nextTime.textContent = fmtTime(w.next.time);
-    countdown.textContent = 'in ' + fmtDur(w.next.time - Date.now(), true);
+    countdown.textContent = 'in ' + clock(left);
+    countdown.classList.toggle('soon', left < 10 * 60000);
+    // Iqamah / leave-for-mosque line for prayers you aim to pray at the mosque
+    if (mcfg.on && isGoal(mcfg, w.next.i)) {
+      const iq = iqamahOf(w.next.key, w.next.i, mcfg), leave = iq - mcfg.walk * 60000;
+      iqLine.textContent = left > 3 * 3600e3 ? `Iqamah ${fmtTime(iq)}` : `Iqamah ${fmtTime(iq)} · leave ${t < leave ? 'in ' + fmtDur(leave - t) : 'now'}`;
+      iqLine.style.display = '';
+    } else if (mcfg.on && w.current && isGoal(mcfg, w.current.i) && iqamahOf(w.current.key, w.current.i, mcfg) > t) {
+      iqLine.textContent = `Iqamah in ${clock(iqamahOf(w.current.key, w.current.i, mcfg) - t)}`;
+      iqLine.style.display = '';
+    } else iqLine.style.display = 'none';
+    // Current prayer window, Duha, and times to avoid praying (sunrise, zawal, sunset)
+    const c = w.current, txt = nowBar.firstChild, bar = nowBar.lastChild.firstChild;
+    const sr = T.times[1], dh = T.times[2], mg = T.times[4];
+    let avoid = null;
+    if (t >= sr && t < sr + 15 * 60000) avoid = 'Sun is rising — avoid praying for ~15 min (make-up prayers excepted)';
+    else if (t >= dh - 10 * 60000 && t < dh) avoid = 'Sun is at its peak — wait for Dhuhr';
+    else if (t >= mg - 15 * 60000 && t < mg && isPrayed(todayLog[3] || 0)) avoid = 'Sun is setting — avoid voluntary prayer until Maghrib';
+    if (avoid) { txt.textContent = '⚠ ' + avoid; nowBar.className = 'hero-now avoid'; bar.style.width = '0'; return; }
+    if (c && c.end > t) {
+      const pct = Math.min(100, ((t - c.start) / (c.end - c.start)) * 100);
+      const lg = (log[c.key] || [])[c.i] || 0;
+      txt.textContent = `${nameOf(c.d, c.i)} time · ${isPrayed(lg) ? 'prayed ✓' : c.i === 5 ? 'pray before you sleep' : 'ends in ' + fmtDur(c.end - t)}`;
+      nowBar.className = 'hero-now' + (!isPrayed(lg) && c.i !== 5 && c.end - t < 30 * 60000 ? ' urgent' : '') + (isPrayed(lg) ? ' done' : '');
+      bar.style.width = pct + '%';
+    } else if (t >= sr + 15 * 60000 && t < dh - 10 * 60000) {
+      txt.textContent = `Duha (forenoon) prayer time · until ${fmtTime(dh - 10 * 60000)}`;
+      nowBar.className = 'hero-now calm'; bar.style.width = (((t - sr) / (dh - sr)) * 100) + '%';
+    } else { txt.textContent = ''; nowBar.className = 'hero-now hidden'; }
   }
   tick();
   timer = setInterval(tick, 1000);
@@ -107,7 +152,9 @@ export default function today(root) {
         const left = cur.end - now;
         return card('urgent', 'mosque', `It's ${nameOf(cur.d, cur.i)} time`, `${cur.i === 5 ? 'Pray Isha before you sleep.' : `Ends in ${fmtDur(left)} (${fmtTime(cur.end)}).`} Have you prayed?`, [
           h('button', { class: 'btn primary sm', onclick: () => { setStatus(cur.key, cur.i, 1); celebrate('May Allah accept it 🤲'); rerender(); } }, icon('check', 16), 'Prayed'),
-          h('button', { class: 'btn ghost sm', onclick: () => { setStatus(cur.key, cur.i, 2); celebrate('Jama\'ah — 27× the reward!'); rerender(); } }, 'In jama\'ah'),
+          mcfg.on ? h('button', { class: 'btn ghost sm', onclick: () => checkIn(cur.key, cur.i, rerender) }, icon('mosque', 15), 'At the mosque')
+            : h('button', { class: 'btn ghost sm', onclick: () => { setStatus(cur.key, cur.i, 2); celebrate('Jama\'ah — 27× the reward!'); rerender(); } }, 'In jama\'ah'),
+          h('button', { class: 'btn ghost sm', onclick: () => statusSheet(cur.key, cur.i, cur.d, rerender) }, 'More'),
         ]);
       }
     }
@@ -166,7 +213,7 @@ export default function today(root) {
   }
 
   // ---------- Daily path ----------
-  const prayedCount = FIVE.filter((i) => todayLog[i] >= 1 && todayLog[i] <= 3).length;
+  const prayedCount = FIVE.filter((i) => isPrayed(todayLog[i])).length;
   const path = [
     { key: 'prayers', title: 'Five daily prayers', sub: `${prayedCount}/5 logged`, ic: 'mosque', done: prayedCount === 5, href: '#/prayer' },
     s.hbMorning ? { key: 'morning', title: 'Morning adhkar', sub: 'After Fajr', ic: 'sunrise', done: !!todayDone.morning, href: '#/adhkar/morning' } : null,
@@ -226,7 +273,7 @@ export default function today(root) {
       h('button', { class: 'btn primary sm', onclick: () => native.openUrl(apk.url) }, icon('download', 16), 'Download'))
     : null;
 
-  root.append(h('div', { class: 'page today' }, hero, h('div', { class: 'stack' }, apkBanner, movedBanner, coach, pathCard, streaks, report, reminder)));
+  root.append(h('div', { class: 'page today' }, hero, h('div', { class: 'stack' }, apkBanner, movedBanner, coach, mosqueCard(), pathCard, streaks, report, reminder)));
 
   function rerender() { bus.emit('rerender'); }
   const off1 = onNative('log', rerender);

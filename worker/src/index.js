@@ -50,6 +50,62 @@ async function chatWorkersAI(env, messages) {
   throw lastErr || new Error('No model answered');
 }
 
+function geminiBody(messages, maxTokens, model) {
+  const sys = messages.find((m) => m.role === 'system')?.content;
+  const contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+  const gen = { temperature: 0.4, maxOutputTokens: maxTokens || 2048 };
+  if (/gemini-3/.test(model)) gen.thinkingConfig = { thinkingLevel: 'low' };
+  return JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: gen });
+}
+
+/** Streams Gemini's answer as our own SSE: data: {"t": "..."} … data: {"done": true}. Falls back to a single chunk. */
+async function streamChat(env, messages, maxTokens, cors) {
+  const enc = new TextEncoder();
+  const { readable, writable } = new TransformStream();
+  const w = writable.getWriter();
+  const send = (o) => w.write(enc.encode('data: ' + JSON.stringify(o) + '\n\n'));
+  (async () => {
+    let sent = false;
+    try {
+      if (env.GEMINI_KEY) {
+        for (const model of (env.GEMINI_MODEL ? [env.GEMINI_MODEL] : GEMINI_MODELS)) {
+          try {
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
+              method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+              body: geminiBody(messages, maxTokens, model), signal: AbortSignal.timeout(45000),
+            });
+            if (!r.ok || !r.body) throw new Error('Gemini ' + r.status);
+            const reader = r.body.getReader(), dec = new TextDecoder();
+            let buf = '';
+            for (;;) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += dec.decode(value, { stream: true });
+              let i;
+              while ((i = buf.indexOf('\n')) >= 0) {
+                const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+                if (!line.startsWith('data:')) continue;
+                try {
+                  const d = JSON.parse(line.slice(5));
+                  const t = (d.candidates?.[0]?.content?.parts || []).filter((x) => !x.thought).map((x) => x.text || '').join('');
+                  if (t) { await send({ t }); sent = true; }
+                } catch { /* partial line */ }
+              }
+            }
+            if (sent) break;
+          } catch (e) { if (sent) throw e; }
+        }
+      }
+      if (!sent) { const reply = await chatWorkersAI(env, messages); await send({ t: reply }); }
+      await send({ done: true });
+    } catch (e) {
+      await send({ error: sent ? 'Connection dropped — tap regenerate' : 'AI error: ' + String(e?.message || e).slice(0, 160) });
+    }
+    await w.close();
+  })();
+  return new Response(readable, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', ...cors } });
+}
+
 async function chatGemini(env, messages) {
   const sys = messages.find((m) => m.role === 'system')?.content;
   const contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
@@ -104,7 +160,16 @@ export default {
             ctx.ayahs.slice(0, 10).map((a) => `[[${a.ref}]] ${String(a.ar || '').slice(0, 1200)}\nTranslation (Saheeh Intl): ${String(a.en || '').slice(0, 1200)}`).join('\n');
         }
         if (ctx.profile) sys += `\n\nAbout the user (from the app): ${String(ctx.profile).slice(0, 500)}`;
+        const pr = ctx.prefs || {};
+        const LEN = { short: 'Keep answers short: at most ~80 words unless the user asks for more.', detailed: 'Give thorough, well-structured answers with headings where useful (still no filler).' };
+        if (LEN[pr.length]) sys += '\n\n' + LEN[pr.length];
+        const LANG = { en: 'English', ha: 'Hausa', ar: 'Arabic', fr: 'French' };
+        if (LANG[pr.lang]) sys += `\nAlways answer in ${LANG[pr.lang]}.`;
+        if (/^(Maliki|Hanafi|Shafi'i|Hanbali)$/.test(pr.madhhab || '')) sys += `\nThe user follows the ${pr.madhhab} madhhab: lead with the ${pr.madhhab} position on fiqh questions, then briefly note other views.`;
+        if (pr.followups !== false) sys += '\n\nAfter your answer, add one final line exactly like: FOLLOWUPS: <question> | <question> | <question> — 2 or 3 short follow-up questions the user might ask next, in their language.';
+        const maxTokens = pr.length === 'detailed' ? 3500 : pr.length === 'short' ? 900 : 2048;
         const messages = [{ role: 'system', content: sys }, ...history];
+        if (body.stream) return streamChat(env, messages, maxTokens, cors);
         let reply;
         if (env.GEMINI_KEY) { try { reply = await chatGemini(env, messages); } catch { reply = null; } }
         if (!reply) reply = await chatWorkersAI(env, messages);

@@ -145,4 +145,9 @@ export const native = {
   /** Quietly re-check location (no prompts); emits 'location' with moved:true if it changed a lot. */
   refreshLocation() { if (this.has('refreshLocation')) A.refreshLocation(); },
   updateWidget() { if (this.has('updateWidget')) A.updateWidget(); },
+  // ---- v4 ----
+  /** One precise GPS reading (no settings change); result arrives as native event 'fix' {lat,lng,acc} or {error}. */
+  getFix() { if (this.has('getFix')) A.getFix(); },
+  /** Words the recognizer should expect next (Android 13+ biases recognition towards them). */
+  speechHints(words) { if (this.has('setSpeechHints')) A.setSpeechHints(JSON.stringify(words || [])); },
 };

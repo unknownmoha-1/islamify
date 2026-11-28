@@ -1,7 +1,8 @@
 import { h, icon, toast, haptic, header, toggle, sheet } from '../ui.js';
 import { native, onNative } from '../bridge.js';
 import { todayKey, addDays, fmtTime, LS, bus } from '../store.js';
-import { day, FIVE, NAMES, AR, STATUS, nameOf, timeOf, logRange, stats30, prayerStreak, clearCache } from '../prayers.js';
+import { day, FIVE, NAMES, AR, STATUS, nameOf, timeOf, logRange, stats30, prayerStreak, clearCache, qadaCounts, qadaTotal, qadaAdd, qadaDone, missedInLog, setStatus } from '../prayers.js';
+import { mosqueCfg, mosqueStats } from '../mosque.js';
 import { METHOD_NAMES } from '../praytimes.js';
 import { statusSheet } from './today.js';
 
@@ -45,7 +46,7 @@ export default function prayer(root) {
       return h('div', { class: 'prow' + (past ? ' past' : ''), onclick: () => statusSheet(key, i, d, draw) },
         h('div', { class: 'prow-name' }, h('b', null, nameOf(d, i)), h('small', { class: 'arabic' }, AR[i])),
         h('div', { class: 'prow-time' }, fmtTime(t)),
-        h('span', { class: 'pill ' + STATUS[v].cls }, v ? STATUS[v].short : past ? 'Log it' : 'Upcoming'),
+        h('span', { class: 'pill ' + STATUS[v].cls }, v ? STATUS[v].short : past ? 'Log it' : 'Not yet'),
         bell);
     });
 
@@ -53,7 +54,7 @@ export default function prayer(root) {
     const keys = Array.from({ length: 30 }, (_, n) => addDays(todayKey(), n - 29));
     const heat = h('div', { class: 'heat' }, keys.map((k) => {
       const l = log[k] || [];
-      const n = FIVE.filter((i) => l[i] === 1 || l[i] === 2).length;
+      const n = FIVE.filter((i) => [1, 2, 5, 6].includes(l[i])).length;
       return h('i', { class: 'heat-c h' + n, title: k });
     }));
 
@@ -67,7 +68,10 @@ export default function prayer(root) {
       h('p', { class: 'hint' }, 'Tap a prayer to log it · tap the bell to switch Off / Notification / Loud alarm'),
       h('section', { class: 'stats-grid' },
         stat(streak, 'day streak', 'flame'), stat(st.pct + '%', 'on time (30d)', 'target'),
-        stat(st.jamaah, 'in jama\'ah', 'mosque'), stat(LS.get('qada', 0), 'qada owed', 'refresh')),
+        stat(st.jamaah, st.mosque ? `jama'ah · ${st.mosque} mosque` : 'in jama\'ah', 'mosque'), stat(qadaTotal(), 'qada owed', 'refresh')),
+      extraTimes(d, key, isToday),
+      mosqueCfg().on ? h('a', { class: 'card mosque-card', href: '#/mosque' }, h('div', { class: 'mq-ic' }, icon('mosque', 22)), h('div', { class: 'grow' }, h('b', null, 'Mosque habit'), h('small', { class: 'muted' }, `${mosqueStats(30).streak} in a row · ${mosqueStats(30).pct}% of goal prayers (30 days)`)), icon('right', 18, 'chev'))
+        : h('a', { class: 'card mosque-card', href: '#/mosque' }, h('div', { class: 'mq-ic' }, icon('mosque', 22)), h('div', { class: 'grow' }, h('b', null, 'Pray more at the mosque'), h('small', { class: 'muted' }, 'Save your mosque, set iqamah times, check in with GPS')), icon('right', 18, 'chev')),
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Last 30 days'), h('small', { class: 'muted' }, 'prayed on time per day')), heat,
         h('div', { class: 'legend' }, [0, 1, 2, 3, 4, 5].map((n) => h('i', { class: 'heat-c h' + n })), h('small', { class: 'muted' }, '0 → 5'))),
       qadaCard(draw),
@@ -84,14 +88,66 @@ function stat(v, label, ic) {
   return h('div', { class: 'stat' }, icon(ic, 18), h('b', null, String(v)), h('small', null, label));
 }
 
-function qadaCard(redraw) {
-  const n = LS.get('qada', 0);
+function extraTimes(d, key, isToday) {
+  const t = d.times;
+  if (t[0] < 0) return null;
+  const nextFajr = day(addDays(key, 1)).times[0];
+  const night = nextFajr - t[4];
+  const lastThird = nextFajr - night / 3, midnight = t[4] + night / 2;
+  const row = (label, val, sub) => h('div', { class: 'xt-row' }, h('span', { class: 'grow' }, h('b', null, label), sub ? h('small', { class: 'muted' }, sub) : null), h('span', { class: 'xt-val' }, val));
   return h('section', { class: 'card' },
-    h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Make-up prayers (qada)'), h('p', { class: 'muted' }, 'Keep count of prayers you owe and clear them one by one.'))),
-    h('div', { class: 'counter-row' },
-      h('button', { class: 'icon-btn big', onclick: () => { LS.set('qada', Math.max(0, n - 1)); haptic(15); if (n - 1 === 0) toast('All made up — alhamdulillah!'); redraw(); } }, icon('minus')),
-      h('div', { class: 'counter-val' }, h('b', null, n), h('small', null, 'owed')),
-      h('button', { class: 'icon-btn big', onclick: () => { LS.set('qada', n + 1); haptic(10); redraw(); } }, icon('plus'))));
+    h('div', { class: 'card-head' }, h('h2', null, 'Other times'), h('small', { class: 'muted' }, isToday ? 'today' : '')),
+    row('Duha (forenoon)', `${fmtTime(t[1] + 15 * 60000)} – ${fmtTime(t[2] - 10 * 60000)}`, '2–8 rak\'ahs, best when the sun is high'),
+    row('Avoid praying', `${fmtTime(t[1])} – ${fmtTime(t[1] + 15 * 60000)}`, 'Sunrise · also ~10 min before Dhuhr and while the sun sets'),
+    row('Isha ends (midnight)', fmtTime(midnight), 'Pray Isha before this'),
+    row('Last third of the night', `from ${fmtTime(lastThird)}`, 'Best time for tahajjud and du\'a'));
+}
+
+function qadaCard(redraw) {
+  const q = qadaCounts();
+  const total = qadaTotal();
+  const missed = missedInLog(400);
+  const done = Object.values(LS.get('qada:done', {})).reduce((a, b) => a + b, 0);
+  const rows = FIVE.map((i) => h('div', { class: 'qd-row' },
+    h('b', { class: 'grow' }, NAMES[i]),
+    h('button', { class: 'icon-btn ghost', 'aria-label': 'Remove one', onclick: () => { qadaAdd(i, -1); haptic(8); redraw(); } }, icon('minus', 16)),
+    h('span', { class: 'qd-n' + (q[i] ? '' : ' zero') }, q[i] || 0),
+    h('button', { class: 'icon-btn ghost', 'aria-label': 'Add one', onclick: () => { qadaAdd(i, 1); haptic(8); redraw(); } }, icon('plus', 16)),
+    h('button', {
+      class: 'btn sm ' + (q[i] ? 'primary' : 'ghost'), disabled: !q[i], onclick: () => {
+        // Prefer clearing the oldest "Missed" entry in the log for this prayer
+        const m = missed.filter((x) => x.i === i).pop();
+        if (m) setStatus(m.key, i, 3); else { qadaAdd(i, -1); qadaDone(1); }
+        haptic(20); toast(qadaTotal() ? `${NAMES[i]} made up — ${qadaTotal()} left` : 'All made up — alhamdulillah!'); redraw();
+      },
+    }, 'Prayed one')));
+  return h('section', { class: 'card qada' },
+    h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Make-up prayers (qada)'), h('p', { class: 'muted' }, total ? `${total} owed · ${done} made up so far` : 'Nothing owed — keep it that way!'))),
+    rows,
+    missed.length ? h('details', { class: 'qd-missed' },
+      h('summary', null, `${missed.length} missed in your log`),
+      missed.slice(0, 40).map((m) => h('div', { class: 'qd-mrow' },
+        h('span', { class: 'grow' }, h('b', null, NAMES[m.i]), h('small', { class: 'muted' }, ' · ' + new Date(m.key + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }))),
+        h('button', { class: 'btn ghost sm', onclick: () => { setStatus(m.key, m.i, 3); haptic(15); toast('Made up ✓'); redraw(); } }, 'Made it up')))) : null,
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn ghost sm', onclick: () => bulkSheet(redraw) }, icon('plus', 15), 'Add missed days'),
+      h('p', { class: 'muted xs grow' }, 'Tip: pray one make-up with each prayer you pray on time.')));
+}
+
+function bulkSheet(redraw) {
+  sheet((close) => {
+    let days = 7;
+    const val = h('b', { class: 'bulk-n' }, days + ' days');
+    const set = (n) => { days = Math.max(1, Math.min(3650, n)); val.textContent = days >= 365 ? `${(days / 365).toFixed(days % 365 ? 1 : 0)} years` : days + ' days'; };
+    return h('div', null,
+      h('p', { class: 'muted' }, 'Owe prayers from the past (e.g. before you started praying regularly)? Add whole days — one of each of the five prayers per day.'),
+      h('div', { class: 'counter-row' },
+        h('button', { class: 'icon-btn big', onclick: () => set(days - (days > 60 ? 30 : 1)) }, icon('minus')),
+        val,
+        h('button', { class: 'icon-btn big', onclick: () => set(days + (days >= 60 ? 30 : 1)) }, icon('plus'))),
+      h('div', { class: 'chips' }, [[7, '1 week'], [30, '1 month'], [365, '1 year'], [730, '2 years']].map(([n, l]) => h('button', { class: 'chip', onclick: () => set(n) }, l))),
+      h('button', { class: 'btn primary block', onclick: () => { FIVE.forEach((i) => qadaAdd(i, days)); toast(`Added ${days * 5} prayers to make up — one step at a time`); close(); redraw(); } }, 'Add to my qada'));
+  }, { title: 'Add missed days' });
 }
 
 export function reliabilityCard() {

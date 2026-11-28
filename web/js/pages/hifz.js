@@ -2,62 +2,179 @@ import { h, icon, toast, haptic, header, sheet, ring, celebrate, segmented, empt
 import { native } from '../bridge.js';
 import { todayKey, bus, LS } from '../store.js';
 import { loadMeta, loadText, gOf, saOf, arNum } from '../quran-data.js';
-import { getH, saveH, PLANS, setPlan, todaySession, chunk, learn, grade, markKnown, stats, buildOrder } from '../hifz-core.js';
+import { getH, saveH, PLANS, setPlan, todaySession, chunk, learn, grade, markKnown, stats, buildOrder, pageOfG, pageRange, ayahWeights, todayAmount, planToday, memorizedPages, revisionToday, finishRevision } from '../hifz-core.js';
 import { reciteView, mistakeLog } from '../recite.js';
 import { wbwSheet } from './quran.js';
 import { player } from '../audio.js';
 
+const AMOUNTS = [[{ unit: 'pages', value: 0.5 }, '½ page'], [{ unit: 'pages', value: 1 }, '1 page'], [{ unit: 'pages', value: 1.5 }, '1½'], [{ unit: 'pages', value: 2 }, '2 pages']];
+const amtLabel = (am) => (am.unit === 'ayahs' ? `${am.value} ayah${am.value === 1 ? '' : 's'}` : am.value === 0.5 ? '½ page' : am.value === 1 ? '1 page' : `${am.value} pages`);
+
 export default async function hifzHome(root) {
-  const meta = await loadMeta();
+  const [meta, clean] = await Promise.all([loadMeta(), loadText('quran-clean')]);
+  const weights = ayahWeights(clean);
   const H = getH();
   if (!H.plan) { location.replace('#/hifz/setup'); return; }
-  const st = stats(H);
-  const ses = todaySession(H);
-  const doneToday = native.getDone(todayKey(), 1)[todayKey()]?.hifz;
-  const nextG = ses.newItems[0];
-  const nx = nextG ? saOf(nextG) : null;
-  const pct = st.total ? st.inPlan / st.total : 0;
+  const page = h('div', { class: 'page' });
+  root.append(page);
+  draw();
 
-  // surah progress within plan
-  const surahRows = H.plan.surahs.slice(0, 40).map((sn) => {
-    const sm = meta.surahs[sn - 1];
-    let have = 0;
-    for (let a = 1; a <= sm.ayahs; a++) if (H.items[sm.start + a - 1]) have++;
-    return h('a', { class: 'hz-surah', href: `#/recite/${sn}/1` },
-      h('span', { class: 'grow' }, h('b', null, sm.en), h('small', { class: 'muted' }, `${have}/${sm.ayahs} ayahs`)),
-      h('div', { class: 'bar' }, h('i', { style: { width: (have / sm.ayahs) * 100 + '%' } })),
-      have === sm.ayahs ? icon('check', 18, 'ok') : icon('right', 18, 'chev'));
-  });
+  function draw() {
+    const amount = todayAmount(H);
+    planToday(H, meta, weights, amount);
+    const st = stats(H);
+    const ses = todaySession(H);
+    const doneToday = native.getDone(todayKey(), 1)[todayKey()]?.hifz;
+    const pct = st.total ? st.inPlan / st.total : 0;
+    const memPages = memorizedPages(H, meta).length;
+    const rev = revisionToday(H, meta);
 
-  root.append(h('div', { class: 'page' },
-    header('Hifz', { right: h('a', { class: 'icon-btn', href: '#/hifz/setup' }, icon('settings', 20)) }),
-    h('section', { class: 'card hz-hero' },
-      h('div', { class: 'ring-wrap gold' }, ring(pct, 96, 8), h('div', { class: 'rw-c' }, h('b', null, Math.round(pct * 100) + '%'), h('small', null, 'of plan'))),
-      h('div', { class: 'grow' },
-        h('small', { class: 'muted' }, H.plan.title),
-        h('h2', null, `${st.memorized} ayahs memorized`),
-        h('div', { class: 'hz-mini' }, h('span', null, icon('flame', 14), ` ${st.streak} day streak`), h('span', null, icon('star', 14), ` ${st.strong} strong`)))),
-    h('section', { class: 'card session-card' + (doneToday ? ' done' : '') },
-      h('h2', null, doneToday && !ses.reviews.length && !ses.newItems.length ? 'Today\'s session is complete ✓' : 'Today\'s session'),
-      h('div', { class: 'ses-stats' },
-        h('div', null, h('b', null, ses.newItems.length), h('small', null, 'new ayahs')),
-        h('div', null, h('b', null, ses.reviews.length), h('small', null, 'to review')),
-        h('div', null, h('b', null, '~' + Math.max(3, ses.newItems.length * 4 + Math.ceil(ses.reviews.length * 0.7))), h('small', null, 'minutes'))),
-      nx ? h('p', { class: 'muted' }, `Next new: ${meta.surahs[nx.s - 1].en} ${nx.s}:${nx.a}`) : h('p', { class: 'muted' }, 'You\'ve finished new ayahs in this plan — keep reviewing, or pick a new plan.'),
-      ses.newItems.length || ses.reviews.length
-        ? h('a', { class: 'btn primary block', href: '#/hifz/session' }, icon('play', 18), 'Start session')
-        : h('a', { class: 'btn ghost block', href: '#/hifz/setup' }, 'Add more to memorize')),
-    weakCard(meta),
-    h('section', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', null, 'How it works')),
-      h('ol', { class: 'steps' },
-        h('li', null, h('b', null, 'Listen'), ' — hear the ayah from a qari, three times.'),
-        h('li', null, h('b', null, 'Read along'), ' — recite while looking; the app follows your voice.'),
-        h('li', null, h('b', null, 'From memory'), ' — words are hidden and appear only as you recite them correctly.'),
-        h('li', null, h('b', null, 'Connect'), ' — recite it joined to the previous ayah.'),
-        h('li', null, h('b', null, 'Review'), ' — ayahs come back on smart intervals (1, 3, 7, 15+ days) so they stay.'))),
-    h('section', { class: 'card' }, h('h2', null, 'Plan progress'), surahRows),
-  ));
+    // What's new today, in words: "Page 582 · An-Naba 1–11"
+    let newDesc = 'You\'ve finished new ayahs in this plan — keep revising, or pick a new plan.';
+    if (ses.newItems.length) {
+      const f = saOf(ses.newItems[0]), l = saOf(ses.newItems[ses.newItems.length - 1]);
+      const p1 = pageOfG(meta, ses.newItems[0]), p2 = pageOfG(meta, ses.newItems[ses.newItems.length - 1]);
+      newDesc = `Page ${p1}${p2 !== p1 ? '–' + p2 : ''} · ${meta.surahs[f.s - 1].en} ${f.a}${f.s === l.s ? (l.a !== f.a ? '–' + l.a : '') : ` → ${meta.surahs[l.s - 1].en} ${l.a}`}`;
+    }
+
+    const amountPick = h('div', { class: 'amount-pick' },
+      AMOUNTS.map(([am, label]) => h('button', {
+        class: 'chip' + (amount.unit === am.unit && amount.value === am.value ? ' on' : ''),
+        onclick: () => { H.today = { date: todayKey(), amount: am, items: null }; saveH(H); haptic(8); draw(); },
+      }, label)),
+      h('button', { class: 'chip' + (amount.unit === 'ayahs' ? ' on' : ''), onclick: ayahPick }, amount.unit === 'ayahs' ? amtLabel(amount) : 'Ayahs…'));
+
+    function ayahPick() {
+      sheet((close) => h('div', { class: 'chips wrap' }, [1, 2, 3, 4, 5, 7, 10, 15].map((n) => h('button', {
+        class: 'chip', onclick: () => { H.today = { date: todayKey(), amount: { unit: 'ayahs', value: n }, items: null }; saveH(H); close(); draw(); },
+      }, `${n} ayah${n > 1 ? 's' : ''}`))), { title: 'How many new ayahs today?' });
+    }
+
+    const surahRows = H.plan.surahs.slice(0, 40).map((sn) => {
+      const sm = meta.surahs[sn - 1];
+      let have = 0;
+      for (let a = 1; a <= sm.ayahs; a++) if (H.items[sm.start + a - 1]) have++;
+      return h('a', { class: 'hz-surah', href: `#/recite/${sn}/1` },
+        h('span', { class: 'grow' }, h('b', null, sm.en), h('small', { class: 'muted' }, `${have}/${sm.ayahs} ayahs`)),
+        h('div', { class: 'bar' }, h('i', { style: { width: (have / sm.ayahs) * 100 + '%' } })),
+        have === sm.ayahs ? icon('check', 18, 'ok') : icon('right', 18, 'chev'));
+    });
+
+    page.replaceChildren(
+      header('Hifz', { right: h('a', { class: 'icon-btn', href: '#/hifz/setup' }, icon('settings', 20)) }),
+      h('section', { class: 'card hz-hero' },
+        h('div', { class: 'ring-wrap gold' }, ring(pct, 96, 8), h('div', { class: 'rw-c' }, h('b', null, Math.round(pct * 100) + '%'), h('small', null, 'of plan'))),
+        h('div', { class: 'grow' },
+          h('small', { class: 'muted' }, H.plan.title),
+          h('h2', null, `${st.memorized} ayahs · ${memPages} page${memPages === 1 ? '' : 's'}`),
+          h('div', { class: 'hz-mini' }, h('span', null, icon('flame', 14), ` ${st.streak} day streak`), h('span', null, icon('star', 14), ` ${st.strong} strong`)))),
+
+      // 1. New
+      h('section', { class: 'card session-card' + (doneToday && !ses.newItems.length && !ses.reviews.length ? ' done' : '') },
+        h('div', { class: 'card-head' }, h('div', null, h('small', { class: 'eyebrow' }, '1 · Memorize'), h('h2', null, ses.newItems.length ? `New today: ${amtLabel(amount)}` : 'New ayahs done for today ✓'))),
+        h('p', { class: 'muted' }, newDesc),
+        h('small', { class: 'muted xs' }, 'Some days are easier than others — pick today\'s amount:'),
+        amountPick,
+        h('div', { class: 'ses-stats' },
+          h('div', null, h('b', null, ses.newItems.length), h('small', null, 'new ayahs')),
+          h('div', null, h('b', null, ses.reviews.length), h('small', null, 'to review')),
+          h('div', null, h('b', null, '~' + Math.max(3, ses.newItems.length * 4 + Math.ceil(ses.reviews.length * 0.7))), h('small', null, 'minutes'))),
+        ses.newItems.length || ses.reviews.length
+          ? h('a', { class: 'btn primary block', href: '#/hifz/session' }, icon('play', 18), ses.newItems.length ? 'Start session' : 'Review due ayahs')
+          : h('a', { class: 'btn ghost block', href: '#/hifz/setup' }, 'Add more to memorize'),
+        h('p', { class: 'hint' }, 'Already know part of a surah? In the session, tap "I know this — test me" to skip straight to a check.')),
+
+      // 2. Revision (muraja'ah)
+      h('section', { class: 'card rev-card' + (rev.done ? ' done' : '') },
+        h('div', { class: 'card-head' }, h('div', null, h('small', { class: 'eyebrow' }, '2 · Revise (muraja\'ah)'),
+          h('h2', null, !rev.pages.length ? 'Nothing to revise yet' : rev.done ? 'Revision done today ✓' : `Pages ${rev.pages.length > 1 ? rev.pages[0] + '–' + rev.pages[rev.pages.length - 1] : rev.pages[0]}`))),
+        rev.pages.length
+          ? h('p', { class: 'muted' }, `Recite what you've memorized from memory, a little each day: all ${rev.all} page${rev.all === 1 ? '' : 's'} every ${rev.cycleDays} day${rev.cycleDays === 1 ? '' : 's'}.`)
+          : h('p', { class: 'muted' }, 'Once you\'ve memorized a page, it joins your daily revision so it never fades.'),
+        rev.pages.length ? h('div', { class: 'btn-row' },
+          h('a', { class: 'btn ' + (rev.done ? 'ghost' : 'primary'), href: '#/hifz/revise' }, icon('mic', 16), rev.done ? 'Revise again' : 'Start revision'),
+          h('div', { class: 'stepper' },
+            h('button', { onclick: () => { H.rev = { ...(H.rev || { ptr: 0 }), perDay: Math.max(1, rev.perDay - 1), last: null }; saveH(H); draw(); } }, '−'),
+            h('b', null, `${rev.perDay} p/day`),
+            h('button', { onclick: () => { H.rev = { ...(H.rev || { ptr: 0 }), perDay: Math.min(20, rev.perDay + 1), last: null }; saveH(H); draw(); } }, '+'))) : null),
+
+      weakCard(meta),
+      h('section', { class: 'card' }, h('h2', null, 'Plan progress'), surahRows),
+      h('details', { class: 'card how' },
+        h('summary', null, h('b', null, 'How the coach works')),
+        h('ol', { class: 'steps' },
+          h('li', null, h('b', null, 'Listen'), ' — hear the ayah from a qari, three times.'),
+          h('li', null, h('b', null, 'Read along'), ' — recite while looking; the app follows your voice.'),
+          h('li', null, h('b', null, 'From memory'), ' — words are hidden and appear only as you recite them correctly.'),
+          h('li', null, h('b', null, 'Connect'), ' — recite it joined to the previous ayah.'),
+          h('li', null, h('b', null, 'Review'), ' — ayahs come back on smart intervals (1, 3, 7, 15+ days).'),
+          h('li', null, h('b', null, 'Revise'), ' — your whole memorized portion is recited in a rotation, page by page.'))),
+    );
+  }
+}
+
+/** Revision session: recite each page from memory; weak ayahs go back into the review queue. */
+export async function hifzRevise(root) {
+  const meta = await loadMeta();
+  const H = getH();
+  const rev = revisionToday(H, meta);
+  const page = h('div', { class: 'page session' });
+  root.append(page);
+  if (!rev.pages.length) { page.append(header('Revision'), emptyState('book', 'Nothing to revise yet', 'Memorize a page first — it joins your revision automatically.', h('a', { class: 'btn primary', href: '#/hifz' }, 'Back'))); return; }
+  let k = 0, view = null;
+  const results = [];
+  const progress = h('div', { class: 'ses-progress' }, h('i'));
+  const stage = h('div', { class: 'stage' });
+  page.append(h('header', { class: 'topbar' },
+    h('button', { class: 'icon-btn', onclick: () => history.back() }, icon('x')),
+    h('div', { class: 'topbar-title' }, h('div', null, 'Revision'), h('small', { class: 'step-count' })),
+    h('span', { class: 'icon-btn ghost' })), progress, stage);
+
+  async function show() {
+    view?.cleanup?.();
+    if (k >= rev.pages.length) return finish();
+    progress.firstChild.style.width = (k / rev.pages.length) * 100 + '%';
+    page.querySelector('.step-count').textContent = `Page ${rev.pages[k]} · ${k + 1} of ${rev.pages.length}`;
+    const [a, b] = pageRange(meta, rev.pages[k]);
+    const gs = []; for (let g = a; g <= b; g++) if (H.items[g]) gs.push(g);
+    const box = h('div', { class: 'grade hidden' });
+    view = await reciteView(gs.map(saOf), {
+      hidden: true,
+      onComplete: (r) => {
+        box.replaceChildren(
+          h('div', { class: 'result' }, h('b', null, Math.round(r.accuracy * 100) + '%'), h('small', null, `${r.mistakes} mistake${r.mistakes === 1 ? '' : 's'} on page ${rev.pages[k]}`)),
+          h('div', { class: 'grade-btns' }, [['Weak', 0], ['Shaky', 1], ['Solid', 2]].map(([l, q]) => h('button', {
+            class: 'gbtn g' + q + ((r.accuracy >= 0.95 ? 2 : r.accuracy >= 0.8 ? 1 : 0) === q ? ' rec' : ''), onclick: () => {
+              // ayahs with mistakes go back to review tomorrow; a weak page sends all its ayahs back
+              const bad = new Set(Object.keys(mistakeLog()).map(Number));
+              gs.forEach((g) => { if (q === 0 || (q === 1 && bad.has(g))) grade(H, g, q === 0 ? 0 : 1); });
+              results.push({ page: rev.pages[k], q, acc: r.accuracy });
+              k++; show();
+            },
+          }, l))));
+        box.classList.remove('hidden');
+      },
+    });
+    const sm = meta.surahs[saOf(gs[0]).s - 1];
+    stage.replaceChildren(
+      h('div', { class: 'step-head' }, h('span', { class: 'badge review' }, 'Revise'), h('b', null, `Page ${rev.pages[k]} · ${sm.en}`), h('small', { class: 'muted' }, 'Recite the page from memory. Tap ✓ when you finish to grade it.')),
+      view, box,
+      h('button', { class: 'btn ghost block', onclick: () => { results.push({ page: rev.pages[k], q: 2, acc: null }); k++; show(); } }, 'I read it from the mushaf instead — next page'));
+  }
+  function finish() {
+    progress.firstChild.style.width = '100%';
+    finishRevision(H, rev.pages);
+    native.setDone(todayKey(), 'hifz', true);
+    const weak = results.filter((r) => r.q === 0).length;
+    celebrate('Revision done — may Allah keep it in your heart');
+    stage.replaceChildren(h('div', { class: 'finish' },
+      h('div', { class: 'big-ic gold' }, icon('book', 40)),
+      h('h2', null, 'Revision complete'),
+      h('p', { class: 'muted' }, `${results.length} page${results.length === 1 ? '' : 's'} revised${weak ? ` · ${weak} weak page${weak > 1 ? 's' : ''} added to tomorrow's reviews` : ''}`),
+      h('a', { class: 'btn primary block', href: '#/hifz' }, 'Done')));
+  }
+  await show();
+  return () => view?.cleanup?.();
 }
 
 function weakCard(meta) {
@@ -81,6 +198,8 @@ export async function hifzSetup(root) {
   let chosen = H.plan ? PLANS.find((p) => p.id === H.plan.id) || null : null;
   let custom = H.plan?.id === 'custom' ? H.plan.surahs : null;
   let perDay = H.plan?.perDay || 3;
+  let unit = H.plan?.unit || 'pages';
+  let pagesPerDay = H.plan?.pages || 1;
   const page = h('div', { class: 'page' });
   root.append(page);
   draw();
@@ -95,9 +214,12 @@ export async function hifzSetup(root) {
         h('button', { class: 'plan' + (custom ? ' on' : ''), onclick: pickSurah },
           h('div', { class: 'grow' }, h('b', null, custom ? `Surah ${meta.surahs[custom[0] - 1].en}` : 'Choose a surah'), h('small', null, 'Any surah you want')), icon('right', 18))),
       h('section', { class: 'card' },
-        h('h2', null, 'New ayahs per day'),
-        h('p', { class: 'muted' }, 'Start small and be consistent. Reviews are added automatically.'),
-        segmented([[1, '1'], [2, '2'], [3, '3'], [5, '5'], [7, '7'], [10, '10']], perDay, (v) => { perDay = v; })),
+        h('h2', null, 'Daily target'),
+        h('p', { class: 'muted' }, 'A page a day finishes the Qur\'an in under 2 years. You can change the amount any day from the Hifz screen.'),
+        segmented([['pages', 'By page'], ['ayahs', 'By ayah']], unit, (v) => { unit = v; draw(); }),
+        unit === 'pages'
+          ? segmented([[0.5, '½ page'], [1, '1 page'], [1.5, '1½'], [2, '2 pages']], pagesPerDay, (v) => { pagesPerDay = v; })
+          : segmented([[1, '1'], [2, '2'], [3, '3'], [5, '5'], [7, '7'], [10, '10']], perDay, (v) => { perDay = v; })),
       h('section', { class: 'card' },
         h('h2', null, 'Already know some surahs?'),
         h('p', { class: 'muted' }, 'Add them so they\'re scheduled for review instead of being taught again.'),
@@ -107,6 +229,9 @@ export async function hifzSetup(root) {
           const plan = custom ? { id: 'custom', title: `Surah ${meta.surahs[custom[0] - 1].en}`, surahs: custom } : chosen;
           setPlan(H, plan, meta);
           H.plan.perDay = perDay;
+          H.plan.unit = unit;
+          H.plan.pages = pagesPerDay;
+          H.today = null;
           saveH(H);
           toast('Plan saved — bismillah!');
           location.hash = '#/hifz';
@@ -227,8 +352,26 @@ export async function hifzSession(root) {
       const play = () => player.play([g], { repeat: 3, onAyah: () => { reps++; counter.textContent = `Listening ${Math.min(reps, 3)} / 3`; }, onEnd: () => { counter.textContent = 'Listen again, or continue when ready'; }, onError: () => { counter.textContent = 'Audio needs internet — read the ayah carefully instead'; } });
       stage.replaceChildren(head, ayahBlock(g), h('p', { class: 'study-en' }, en[s - 1][a - 1]), counter,
         h('div', { class: 'btn-row' }, h('button', { class: 'btn ghost', onclick: play }, icon('repeat', 16), 'Play again'), h('button', { class: 'btn ghost', onclick: () => wbwSheet(s, a, 'Understand each word') }, icon('search', 16), 'Word by word')),
-        h('button', { class: 'btn primary block', onclick: () => after('listen') }, 'Next: read along', icon('right', 16)));
+        h('button', { class: 'btn primary block', onclick: () => after('listen') }, 'Next: read along', icon('right', 16)),
+        h('button', { class: 'btn ghost block', onclick: () => go('known') }, icon('check', 16), 'I know this — test me'));
       play();
+    } else if (phase === 'known') {
+      // Fast-track for ayahs you already know: one check from memory
+      const box = h('div', { class: 'grade hidden' });
+      const view = await reciteView([{ s, a }], {
+        hidden: true,
+        onComplete: (r) => {
+          const ok = r.accuracy >= 0.9 && r.mistakes <= 1;
+          box.replaceChildren(
+            h('div', { class: 'result' }, h('b', null, Math.round(r.accuracy * 100) + '%'), h('small', null, ok ? 'You know it — added to your reviews.' : 'Not quite yet — let\'s learn it properly.')),
+            h('div', { class: 'btn-row' }, ok
+              ? h('button', { class: 'btn primary block', onclick: () => { markKnown(H, [g]); results.learned++; next(); } }, 'Next', icon('right', 16))
+              : h('button', { class: 'btn primary block', onclick: () => go('read') }, 'Learn it', icon('right', 16))));
+          box.classList.remove('hidden');
+        },
+      });
+      setView(view);
+      stage.replaceChildren(h('div', { class: 'step-head' }, h('span', { class: 'badge new' }, 'Quick check'), h('b', null, ref(g))), h('p', { class: 'tip' }, 'Recite it from memory. 90% or better and it goes straight to your reviews.'), view, box);
     } else if (phase === 'read' || phase === 'memory' || phase === 'link') {
       const ayahs = phase === 'link' ? [sa(prevG), { s, a }] : [{ s, a }];
       const doneBox = h('div', { class: 'grade hidden' });

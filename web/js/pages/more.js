@@ -23,6 +23,8 @@ export default function more(root) {
     h('section', { class: 'menu' },
       link('#/fasting', 'moon', 'Fasting & Ramadan', 'Suhoor alarms, sunnah fasts, Hijri date', 'gold'),
       link('#/learn', 'book', 'Learn', 'Wudu, salah step by step, 40 Hadith', 'green'),
+      link('#/memorize', 'brain', 'Memorize', 'Adhkar, duas and hadith by heart', 'violet'),
+      link('#/mosque', 'mosque', 'Mosque habit', 'Check in at the mosque, iqamah, streak', 'green'),
       link('#/report', 'target', 'Weekly report', 'How your week went + one focus', 'violet'),
       link('#/qibla', 'compass', 'Qibla direction', 'Compass to the Kaaba', 'blue')),
     h('section', { class: 'menu' },

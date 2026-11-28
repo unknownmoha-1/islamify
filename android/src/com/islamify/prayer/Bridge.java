@@ -185,6 +185,18 @@ final class Bridge {
     @JavascriptInterface public void refreshLocation() { a.runOnUiThread(a::refreshLocation); }
     @JavascriptInterface public void updateWidget() { Widget.refresh(a); }
 
+    // ---- v4 ----
+    @JavascriptInterface public void getFix() { a.runOnUiThread(a::getFix); }
+    @JavascriptInterface
+    public void setSpeechHints(String json) {
+        java.util.ArrayList<String> list = new java.util.ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length() && i < 60; i++) list.add(arr.optString(i));
+        } catch (JSONException ignored) { }
+        a.speech.setHints(list);
+    }
+
     @JavascriptInterface
     public void openUrl(String url) {
         if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;

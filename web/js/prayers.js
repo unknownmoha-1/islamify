@@ -11,7 +11,22 @@ export const STATUS = [
   { label: 'In jama\'ah', short: 'Jama\'ah', cls: 's2' },
   { label: 'Prayed late', short: 'Late', cls: 's3' },
   { label: 'Missed', short: 'Missed', cls: 's4' },
+  { label: 'At the mosque ✓', short: 'Mosque ✓', cls: 's5' },
+  { label: 'At a mosque', short: 'Mosque', cls: 's6' },
 ];
+// 1 alone on time · 2 jama'ah (home/elsewhere) · 3 late · 4 missed · 5 mosque (location verified) · 6 mosque (self-reported)
+export const isPrayed = (v) => v === 1 || v === 2 || v === 3 || v === 5 || v === 6;
+export const isOnTime = (v) => v === 1 || v === 2 || v === 5 || v === 6;
+export const isJamaah = (v) => v === 2 || v === 5 || v === 6;
+export const isMosque = (v) => v === 5 || v === 6;
+
+/** When a prayer's time begins (ms). */
+export const startOf = (key, i) => timeOf(day(key), i);
+/** You can only log a prayer once its time has started. */
+export function canLog(key, i, now = Date.now()) {
+  const t = startOf(key, i);
+  return t > 0 && t <= now + 60000;
+}
 
 const cache = new Map();
 export function day(key) {
@@ -49,7 +64,7 @@ export function logRange(days = 60, end = todayKey()) {
   return native.getLog(from, days);
 }
 
-const prayed = (v) => v >= 1 && v <= 3;
+const prayed = isPrayed;
 
 export function prayerStreak(log) {
   const tk = todayKey();
@@ -61,7 +76,7 @@ export function prayerStreak(log) {
 }
 
 export function stats30(log) {
-  let total = 0, onTime = 0, jamaah = 0, missed = 0, late = 0;
+  let total = 0, onTime = 0, jamaah = 0, missed = 0, late = 0, mosque = 0;
   const tk = todayKey();
   for (const [k, v] of Object.entries(log)) {
     if (k > tk) continue;
@@ -69,19 +84,53 @@ export function stats30(log) {
       const s = v[i];
       if (!s) continue;
       total++;
-      if (s === 1 || s === 2) onTime++;
-      if (s === 2) jamaah++;
+      if (isOnTime(s)) onTime++;
+      if (isJamaah(s)) jamaah++;
+      if (isMosque(s)) mosque++;
       if (s === 3) late++;
       if (s === 4) missed++;
     }
   }
-  return { total, onTime, jamaah, missed, late, pct: total ? Math.round((onTime / total) * 100) : 0 };
+  return { total, onTime, jamaah, missed, late, mosque, pct: total ? Math.round((onTime / total) * 100) : 0 };
+}
+
+// ---- Make-up prayers (qada), counted per prayer ----
+// LS 'qada2' = { '0': n, '2': n, '3': n, '4': n, '5': n }  (Fajr, Dhuhr, Asr, Maghrib, Isha)
+export function qadaCounts() {
+  let q = LS.get('qada2', null);
+  if (!q) {
+    q = { 0: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    const old = LS.get('qada', 0);
+    // Old single counter: spread it over the five so nothing is lost
+    for (let n = 0; n < old; n++) q[FIVE[n % 5]]++;
+    LS.set('qada2', q);
+  }
+  return q;
+}
+export const qadaTotal = () => Object.values(qadaCounts()).reduce((a, b) => a + b, 0);
+export function qadaAdd(i, n) {
+  const q = qadaCounts();
+  q[i] = Math.max(0, (q[i] || 0) + n);
+  LS.set('qada2', q);
+  LS.set('qada', qadaTotal());
+  return q[i];
+}
+/** Made-up history: LS 'qada:done' = { 'YYYY-MM-DD': n } */
+export function qadaDone(n = 1) { LS.update('qada:done', {}, (d) => { d[todayKey()] = (d[todayKey()] || 0) + n; return d; }); }
+
+/** Missed prayers in the log that haven't been made up (newest first). */
+export function missedInLog(days = 365) {
+  const log = logRange(days);
+  const out = [];
+  for (const [k, v] of Object.entries(log)) FIVE.forEach((i) => { if (v[i] === 4) out.push({ key: k, i }); });
+  return out.sort((a, b) => (a.key < b.key ? 1 : -1));
 }
 
 export function setStatus(key, i, status) {
   const prev = (native.getLog(key, 1)[key] || [])[i] || 0;
   native.setLog(key, i, status);
   // Keep the make-up (qada) counter in sync with "Missed".
-  if (status === 4 && prev !== 4) LS.set('qada', LS.get('qada', 0) + 1);
-  if (prev === 4 && status !== 4) LS.set('qada', Math.max(0, LS.get('qada', 0) - 1));
+  if (status === 4 && prev !== 4) qadaAdd(i, 1);
+  if (prev === 4 && status !== 4) { qadaAdd(i, -1); if (status === 3) qadaDone(1); }
+  native.updateWidget?.();
 }

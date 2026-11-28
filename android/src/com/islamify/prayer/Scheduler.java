@@ -21,7 +21,7 @@ import java.util.List;
 final class Scheduler {
     static final String ACTION_FIRE = "com.islamify.prayer.FIRE";
     static final int BASE = 100, MAX = 30, RC_SNOOZE = 900, RC_TEST = 901, RC_LATER = 910;
-    static final int K_PRAYER = 0, K_CHECK = 1, K_HABIT = 2;
+    static final int K_PRAYER = 0, K_CHECK = 1, K_HABIT = 2, K_MOSQUE = 3;
     static final long MIN = 60000L;
 
     static final class Ev {
@@ -92,6 +92,21 @@ final class Scheduler {
                 if (t[4] > 0) check(out, now, lg, dk, 3, t[4] - 20 * MIN, "Asr time is ending", "Maghrib is at " + fmt(c, t[4]) + " - pray Asr now");
                 check(out, now, lg, dk, 4, t[4] + 25 * MIN, "Have you prayed Maghrib?", "Maghrib time is short");
                 check(out, now, lg, dk, 5, t[5] + 60 * MIN, "Have you prayed Isha?", "Pray Isha before you sleep");
+            }
+
+            // 2b) Head to the mosque: before the iqamah of each prayer you aim to pray there
+            if (Prefs.i(p, "mosqueOn") == 1 && Prefs.i(p, "mosqueRemind") == 1) {
+                int mask = Prefs.i(p, "mosqueMask"), lead = Prefs.i(p, "walkMin") + Prefs.i(p, "mosquePrep");
+                for (int i : new int[]{0, 2, 3, 4, 5}) {
+                    if ((mask & (1 << i)) == 0 || t[i] <= 0 || (fri && i == 2) || lg[i] != 0) continue;
+                    long iq = t[i] + Prefs.iqamah(p, i) * MIN, at = iq - lead * MIN;
+                    if (at <= now + 1000) continue;
+                    Ev e = new Ev();
+                    e.t = at; e.kind = K_MOSQUE; e.idx = i; e.date = dk; e.route = "#/";
+                    e.label = "Head to the mosque for " + Prefs.NAMES[i];
+                    e.sub = "Iqamah at " + fmt(c, iq) + " · " + Prefs.i(p, "walkMin") + " min walk. Make wudu and go - every step is a reward.";
+                    out.add(e);
+                }
             }
 
             // 3) Habit nudges (skipped automatically once done)

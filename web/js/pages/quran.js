@@ -68,6 +68,7 @@ export default async function quranHome(root) {
         icon('brain', 22), h('small', null, 'Memorize'),
         h('b', null, H.plan ? `${st.memorized} ayahs` : 'Start hifz'),
         h('span', null, H.plan ? `${hs.newItems.length} new · ${hs.reviews.length} review today` : 'With recitation checking'))),
+    h('a', { class: 'card mem-hifz', href: '#/memorize' }, h('div', { class: 'cat-ic' }, icon('beads', 20)), h('div', { class: 'grow' }, h('b', null, 'Memorize adhkar & hadith'), h('small', { class: 'muted' }, 'Same voice checking, with spaced review')), icon('right', 18, 'chev')),
     h('section', { class: 'card goal' },
       h('div', { class: 'ring-wrap em' }, ring(Math.min(1, read / goal), 52, 5), h('b', null, Math.min(read, goal))),
       h('div', { class: 'grow' }, h('b', null, 'Daily reading goal'), h('small', { class: 'muted' }, read >= goal ? `Goal reached — ${read} ayahs read today` : `${read} of ${goal} ayahs today`)),

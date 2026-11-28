@@ -122,6 +122,18 @@ final class Notif {
     }
 
     /** Habit nudge (adhkar, hifz, Kahf...). */
+    static void mosque(Context c, Intent i) {
+        ensure(c);
+        int idx = i.getIntExtra("idx", 0);
+        int nid = 2400 + idx;
+        Notification n = base(c, CH_NUDGE, i.getStringExtra("label"), i.getStringExtra("sub"), "#/")
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setTimeoutAfter(45 * 60000L)
+                .addAction(new Notification.Action.Builder((Icon) null, "I'm at the mosque", open(c, "#/checkin/" + idx)).build())
+                .build();
+        post(c, nid, n);
+    }
+
     static void habit(Context c, Intent i) {
         ensure(c);
         String key = i.getStringExtra("key");

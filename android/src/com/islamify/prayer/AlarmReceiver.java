@@ -50,6 +50,9 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (kind == Scheduler.K_CHECK) {
             int idx = i.getIntExtra("idx", 0);
             if (date != null && Prefs.log(p, date)[idx] == 0 && lateBy < 3 * 3600000L) Notif.check(c, i);
+        } else if (kind == Scheduler.K_MOSQUE) {
+            int idx = i.getIntExtra("idx", 0);
+            if (date != null && Prefs.log(p, date)[idx] == 0 && lateBy < 15 * 60000L) Notif.mosque(c, i);
         } else if (kind == Scheduler.K_HABIT) {
             String key = i.getStringExtra("key");
             if (date != null && key != null && !Prefs.done(p, date, key) && lateBy < 3 * 3600000L) Notif.habit(c, i);

@@ -115,6 +115,21 @@ export class Matcher {
     return { ops: ops.reverse(), end: s0 + jEnd };
   }
 
+  /** How well a transcript fits from the current position (higher is better). Used to choose between alternatives. */
+  score(text) {
+    const rec = (text || '').split(/\s+/).map(norm).filter(Boolean);
+    if (!rec.length) return -1;
+    const lookback = Math.min(this.base, 4);
+    const { ops } = this.align(rec, this.base - lookback, lookback);
+    let sc = 0;
+    for (const op of ops) {
+      if (op.ins) { sc -= 0.4; continue; }
+      if (op.j < this.base) continue;
+      sc += op.st === S.OK ? 2 : op.st === S.NEAR ? 0.7 : op.st === S.WRONG ? -0.6 : op.st === S.MISSED ? -0.8 : 0;
+    }
+    return sc;
+  }
+
   update(text, final) {
     const rec = (text || '').split(/\s+/).map(norm).filter(Boolean);
     const st = this.committed.slice(), hd = this.cHeard.slice();
@@ -205,12 +220,27 @@ const LABEL = {
  * opts: { hidden, onComplete(result), compact }
  */
 export async function reciteView(ayahs, opts = {}) {
-  const [simple, clean] = await Promise.all([loadText('quran-simple'), loadText('quran-clean'), loadMeta()]);
   const words = [];
-  for (const { s, a } of ayahs) {
-    const d = simple[s - 1][a - 1].split(/\s+/), c = clean[s - 1][a - 1].split(/\s+/);
-    d.forEach((w, i) => words.push({ disp: w, n: norm(c[i] ?? w), s, a, g: gOf(s, a), i, end: i === d.length - 1 }));
+  if (opts.items) {
+    // Free Arabic text (adhkar, hadith…): one "item" per passage
+    opts.items.forEach((it, k) => {
+      const toks = String(it.text).split(/\s+/).filter(Boolean);
+      const list = [];
+      toks.forEach((t) => {
+        const n = norm(t);
+        if (!n && list.length) list[list.length - 1].disp += ' ' + t; // punctuation sticks to the previous word
+        else if (n) list.push({ disp: t, n, plain: t.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, ''), s: 0, a: k + 1, g: null, i: list.length });
+      });
+      list.forEach((w, i) => { w.end = i === list.length - 1; w.label = it.label || ''; words.push(w); });
+    });
+  } else {
+    const [simple, clean] = await Promise.all([loadText('quran-simple'), loadText('quran-clean'), loadMeta()]);
+    for (const { s, a } of ayahs) {
+      const d = simple[s - 1][a - 1].split(/\s+/), c = clean[s - 1][a - 1].split(/\s+/);
+      d.forEach((w, i) => words.push({ disp: w, n: norm(c[i] ?? w), plain: c[i] ?? w, s, a, g: gOf(s, a), i, end: i === d.length - 1 }));
+    }
   }
+  const isQuran = !opts.items;
   const m = new Matcher(words.map((w) => w.n));
   let hidden = opts.hidden !== false, listening = false, finished = false;
 
@@ -218,7 +248,7 @@ export async function reciteView(ayahs, opts = {}) {
   const textBox = h('div', { class: 'recite-text arabic', dir: 'rtl' });
   words.forEach((w, i) => {
     textBox.append(spans[i], ' ');
-    if (w.end) textBox.append(h('span', { class: 'aend' }, '۝' + arNum(w.a)), ' ');
+    if (w.end) textBox.append(isQuran ? h('span', { class: 'aend' }, '۝' + arNum(w.a)) : opts.items.length > 1 ? h('span', { class: 'aend' }, '۝') : '', ' ');
   });
   const heard = h('div', { class: 'recite-heard' }, '');
   const status = h('div', { class: 'recite-status' }, isNative ? 'Tap the mic and start reciting' : 'Tap the mic to recite (works best in the Islamify app)');
@@ -260,14 +290,14 @@ export async function reciteView(ayahs, opts = {}) {
       m.heard[i] && (s === S.WRONG || s === S.NEAR) ? h('p', { class: 'ws-heard' }, 'Heard: ', h('b', { class: 'arabic' }, m.heard[i])) : null,
       s === S.NEAR ? h('p', { class: 'muted xs' }, 'The recognizer heard something close but not exact. Listen to the qari and compare your pronunciation.') : null,
       h('div', { class: 'btn-row' },
-        h('button', { class: 'btn ghost', onclick: () => { player.play([w.g]); } }, icon('play', 16), `Listen ${w.s}:${w.a}`),
+        w.g ? h('button', { class: 'btn ghost', onclick: () => { player.play([w.g]); } }, icon('play', 16), `Listen ${w.s}:${w.a}`) : null,
         h('button', { class: 'btn primary', onclick: () => { close(); retryFrom(i); } }, icon('refresh', 16), 'Recite from here'))),
-    { title: `Ayah ${w.s}:${w.a} · word ${w.i + 1}` });
+    { title: isQuran ? `Ayah ${w.s}:${w.a} · word ${w.i + 1}` : `Word ${i + 1}` });
   }
 
   function retryFrom(i) {
     // re-open the words from this ayah's first word onward
-    let k = i; while (k > 0 && words[k - 1].g === words[i].g) k--;
+    let k = i; while (k > 0 && words[k - 1].s === words[i].s && words[k - 1].a === words[i].a) k--;
     for (let j = k; j < words.length; j++) { m.committed[j] = S.PENDING; m.cHeard[j] = ''; }
     m.base = m.pos = k; m.status = m.committed.slice(); m.heard = m.cHeard.slice();
     finished = false; report.classList.add('hidden'); heard.textContent = '';
@@ -282,13 +312,13 @@ export async function reciteView(ayahs, opts = {}) {
       h('span', { class: 'rr-type' }, LABEL[s][0].split(' —')[0]),
       h('span', { class: 'rr-word arabic' }, w.disp),
       m.heard[i] && s !== S.FIXED ? h('span', { class: 'rr-heard' }, 'heard ', h('b', { class: 'arabic' }, m.heard[i])) : h('span', { class: 'rr-heard' }),
-      h('small', { class: 'muted' }, `${w.s}:${w.a}`));
-    const badGs = [...new Set(bad.filter((x) => x.s !== S.FIXED).map((x) => x.w.g))];
+      h('small', { class: 'muted' }, isQuran ? `${w.s}:${w.a}` : ''));
+    const badGs = [...new Set(bad.filter((x) => x.s !== S.FIXED && x.w.g).map((x) => x.w.g))];
     report.replaceChildren(
       h('div', { class: 'rr-head' }, h('b', null, 'Review your mistakes'), h('small', { class: 'muted' }, `${r.wrong} wrong · ${r.missed} skipped · ${r.near} unclear${r.fixed ? ` · ${r.fixed} self-corrected` : ''}`)),
       h('div', { class: 'rr-list' }, bad.map(row)),
-      badGs.length ? h('div', { class: 'btn-row' },
-        h('button', { class: 'btn ghost sm', onclick: () => player.play(badGs, { repeat: 2 }) }, icon('play', 14), 'Hear correct recitation'),
+      bad.some((x) => x.s !== S.FIXED) ? h('div', { class: 'btn-row' },
+        badGs.length ? h('button', { class: 'btn ghost sm', onclick: () => player.play(badGs, { repeat: 2 }) }, icon('play', 14), 'Hear correct recitation') : null,
         h('button', { class: 'btn ghost sm', onclick: () => retryFrom(bad.find((x) => x.s !== S.FIXED).i) }, icon('refresh', 14), 'Retry from first mistake')) : null);
     report.classList.remove('hidden');
   }
@@ -300,7 +330,7 @@ export async function reciteView(ayahs, opts = {}) {
     hidden = false;
     paint();
     haptic(30);
-    logMistakes(words, m.status);
+    if (isQuran) logMistakes(words, m.status);
     buildReport();
     opts.onComplete?.(m.result());
   }
@@ -333,13 +363,46 @@ export async function reciteView(ayahs, opts = {}) {
     else if (e.type === 'fixed') { status.textContent = '✓ Corrected — well done'; }
   }
 
+  // Tell the phone's recognizer which words to expect next (Android 13+ uses them to bias recognition)
+  let hintAt = -1;
+  function sendHints() {
+    if (hintAt === m.base) return;
+    hintAt = m.base;
+    const next = [];
+    for (let j = m.base; j < words.length && next.length < 30; j++) next.push(words[j].plain || words[j].disp);
+    // also whole phrases (3 words) — recognizers match phrases better than single words
+    for (let j = m.base; j + 2 < words.length && j < m.base + 18; j += 3) next.push([words[j], words[j + 1], words[j + 2]].map((w) => w.plain || w.disp).join(' '));
+    native.speechHints(next);
+  }
+  let lastProgress = Date.now(), lastBase = 0, emptyFinals = 0, offTrack = 0;
+  const peekTimer = setInterval(() => {
+    if (!listening || finished) return;
+    if (m.base !== lastBase) { lastBase = m.base; lastProgress = Date.now(); spans.forEach((sp) => sp.classList.remove('peek')); return; }
+    if (hidden && Date.now() - lastProgress > 7000) spans[m.base]?.classList.add('peek'); // a faint glimpse, not counted as a hint
+  }, 1000);
+
   const off = onNative('speech', (d) => {
     if (!listening || !d) return;
-    if (d.type === 'ready') status.textContent = 'Listening… recite now';
+    if (d.type === 'ready') { status.textContent = 'Listening… recite now'; sendHints(); }
     else if (d.type === 'partial' || d.type === 'final') {
-      if (d.text) heard.textContent = d.text;
-      m.update(d.text || '', d.type === 'final');
-      if (d.type === 'final') announce();
+      let text = d.text || '';
+      if (d.type === 'final' && Array.isArray(d.alts) && d.alts.length > 1) {
+        // The recognizer gives several guesses — keep the one that fits the passage best
+        let best = text, bs = m.score(text);
+        for (const alt of d.alts.slice(1)) { const sc = m.score(alt); if (sc > bs + 0.5) { bs = sc; best = alt; } }
+        text = best;
+      }
+      if (text) heard.textContent = text;
+      const before = m.base;
+      m.update(text, d.type === 'final');
+      if (d.type === 'final') {
+        announce();
+        if (!text.trim()) { if (++emptyFinals >= 3) { status.textContent = 'I can\'t hear you clearly — hold the phone closer and recite a little louder'; emptyFinals = 0; } }
+        else emptyFinals = 0;
+        if (text.trim() && m.base === before) { if (++offTrack >= 3) { status.textContent = 'What I hear doesn\'t match — continue from the highlighted word, or tap ✦ for a hint'; offTrack = 0; } }
+        else offTrack = 0;
+        sendHints();
+      }
       paint();
       if (m.done) complete();
     } else if (d.type === 'level') {
@@ -407,7 +470,7 @@ export async function reciteView(ayahs, opts = {}) {
     ),
     report,
   );
-  el.cleanup = () => { off(); offPerm(); if (listening) { native.stopSpeech(); native.keepAwake(false); } if (rec) stopRecording(); listening = false; };
+  el.cleanup = () => { clearInterval(peekTimer); off(); offPerm(); if (listening) { native.stopSpeech(); native.keepAwake(false); } if (rec) stopRecording(); listening = false; };
   el.start = start;
   paint();
   return el;

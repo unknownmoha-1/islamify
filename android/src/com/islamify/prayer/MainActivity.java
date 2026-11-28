@@ -230,6 +230,65 @@ public class MainActivity extends Activity {
         });
     }
 
+    // ---------------- precise one-off fix (mosque check-in) ----------------
+
+    private LocationListener fixL;
+    private Location fixBest;
+
+    /** Listens to GPS + network for up to 15 s and emits the best reading as 'fix' {lat,lng,acc}. Does not change settings. */
+    void getFix() {
+        if (!hasLocPerm()) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            emit("fix", "{\"error\":\"permission\"}");
+            return;
+        }
+        LocationManager m = getSystemService(LocationManager.class);
+        if (fixL != null) { try { m.removeUpdates(fixL); } catch (Exception ignored) { } }
+        fixBest = null;
+        final android.os.Handler hd = new android.os.Handler(Looper.getMainLooper());
+        final Runnable done = new Runnable() {
+            boolean sent;
+            @Override public void run() {
+                if (sent) return;
+                sent = true;
+                hd.removeCallbacksAndMessages(null);
+                try { m.removeUpdates(fixL); } catch (Exception ignored) { }
+                Location l = fixBest;
+                if (l == null) {
+                    // fall back to a very recent last-known reading
+                    try {
+                        for (String pr : m.getProviders(true)) {
+                            Location k = m.getLastKnownLocation(pr);
+                            if (k != null && System.currentTimeMillis() - k.getTime() < 120000 && (l == null || k.getAccuracy() < l.getAccuracy())) l = k;
+                        }
+                    } catch (SecurityException ignored) { }
+                }
+                if (l == null) { emit("fix", "{\"error\":\"nofix\"}"); return; }
+                emit("fix", String.format(Locale.US, "{\"lat\":%.7f,\"lng\":%.7f,\"acc\":%.1f}", l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 50f));
+            }
+        };
+        fixL = new LocationListener() {
+            @Override public void onLocationChanged(Location l) {
+                if (fixBest == null || (l.hasAccuracy() && l.getAccuracy() < fixBest.getAccuracy())) fixBest = l;
+                if (fixBest.hasAccuracy() && fixBest.getAccuracy() <= 20) done.run();
+            }
+            @Override public void onProviderEnabled(String s) { }
+            @Override public void onProviderDisabled(String s) { }
+            @Override public void onStatusChanged(String s, int st, Bundle b) { }
+        };
+        boolean any = false;
+        try {
+            for (String pr : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+                if (m.isProviderEnabled(pr)) { m.requestLocationUpdates(pr, 0, 0, fixL, Looper.getMainLooper()); any = true; }
+            }
+        } catch (SecurityException e) {
+            emit("fix", "{\"error\":\"permission\"}");
+            return;
+        }
+        if (!any) { emit("fix", "{\"error\":\"off\"}"); return; }
+        hd.postDelayed(done, 15000);
+    }
+
     // ---------------- files ----------------
 
     /** Writes Downloads/Islamify/<name>, replacing an existing file of that name. */

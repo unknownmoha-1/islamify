@@ -57,6 +57,7 @@ public class Widget extends AppWidgetProvider {
                 v.setTextViewText(R.id.next, "Islamify");
                 v.setTextViewText(R.id.time, "");
                 v.setTextViewText(R.id.place, "Open the app to set your location");
+                v.setChronometer(R.id.count, android.os.SystemClock.elapsedRealtime(), "", false);
                 m.updateAppWidget(ids, v);
                 return;
             }
@@ -87,6 +88,11 @@ public class Widget extends AppWidgetProvider {
             v.setTextViewText(R.id.eyebrow, fasting ? "FASTING TODAY · NEXT" : "NEXT PRAYER");
             v.setTextViewText(R.id.next, nextName);
             v.setTextViewText(R.id.time, nextAt > 0 ? fmt(c, nextAt) : "--");
+            if (nextAt > now) {
+                long base = android.os.SystemClock.elapsedRealtime() + (nextAt - now);
+                v.setChronometer(R.id.count, base, "in %s", true);
+                v.setChronometerCountDown(R.id.count, true);
+            } else v.setChronometer(R.id.count, android.os.SystemClock.elapsedRealtime(), "", false);
             String place = Prefs.s(p, "place");
             v.setTextViewText(R.id.place, place.isEmpty() ? (next < 0 ? "Tomorrow" : "Today") : place.split(",")[0]);
 
