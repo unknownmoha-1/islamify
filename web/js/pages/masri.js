@@ -429,7 +429,7 @@ export function masriTutor(root, sceneId) {
   const page = h('div', { class: 'page chat masri-chat' });
   root.append(page);
   const list = h('div', { class: 'chat-list' });
-  const input = h('textarea', { class: 'chat-input', rows: 1, placeholder: 'اكتب بالمصري… or English' });
+  const input = h('textarea', { class: 'chat-input', rows: 1, placeholder: 'Reply in Masri…' });
   const send = h('button', { class: 'chat-send' }, icon('right', 20));
   const mic = h('button', { class: 'chat-mic' }, icon('mic', 20));
   let busy = false, ctrl = null, voiceOn = false, offSpeech = null;
@@ -490,7 +490,7 @@ export function masriTutor(root, sceneId) {
       if (!voiceOn || !d) return;
       if (d.text) input.value = d.text;
       if (d.type === 'final' || d.type === 'error' || d.type === 'end') {
-        voiceOn = false; mic.classList.remove('on'); input.placeholder = 'اكتب بالمصري… or English';
+        voiceOn = false; mic.classList.remove('on'); input.placeholder = 'Reply in Masri…';
         offSpeech?.(); offSpeech = null; native.stopSpeech();
         if (d.type === 'final' && input.value.trim()) send.click();
       }
