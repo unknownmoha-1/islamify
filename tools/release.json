@@ -1,8 +1,8 @@
 {
-  "version": 8,
+  "version": 9,
   "base": "https://unknownmoha-1.github.io/islamify/",
-  "notes": "Islamify 6.0: Focus Lock. Social apps stay locked until your prayers and daily tasks are done, loosening waits 24 hours, and Islamify protects itself from being switched off on impulse",
-  "apkVersion": 6,
+  "notes": "Islamify 7.0: daily Qur'an and Arabic classes led by your teacher, an ordered duty list in Focus Lock (adhkar stop counting once their time passes), better recitation listening for Alif Lam Mim and Uthmani spellings, and a fresh start",
+  "apkVersion": 7,
   "apkPath": "apk/Islamify.apk",
   "minNative": 2
 }

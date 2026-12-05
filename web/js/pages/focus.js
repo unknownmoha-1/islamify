@@ -2,6 +2,8 @@
 // Enforcement lives in the Android app (FocusService); this page sets it up and shows what's left.
 import { h, icon, toast, header, toggle, sheet, haptic } from '../ui.js';
 import { native, onNative } from '../bridge.js';
+import { todayKey, addDays, bus } from '../store.js';
+import { day, setStatus, NAMES } from '../prayers.js';
 
 const SOCIAL = ['com.instagram.android', 'com.instagram.barcelona', 'com.zhiliaoapp.musically', 'com.ss.android.ugc.trill', 'com.zhiliaoapp.musically.go',
   'com.facebook.katana', 'com.facebook.lite', 'com.twitter.android', 'com.snapchat.android', 'com.google.android.youtube', 'com.reddit.frontpage', 'com.pinterest'];
@@ -14,15 +16,61 @@ const left = (t) => { const m = Math.max(0, Math.round((t - Date.now()) / 60000)
 let appsCache = null;
 const apps = () => (appsCache ||= native.listApps());
 
-function reasonList(S) {
-  return h('div', { class: 'fl-reasons' }, S.reasons.map(([key, title, route]) => h(route ? 'a' : 'div', { class: 'fl-reason', href: route || undefined },
-    h('span', { class: 'fl-dot' }),
-    h('span', { class: 'grow' }, h('b', null, title), key === 'night' ? h('small', null, 'Rest now. It opens at Fajr.') : key.startsWith('pray') ? h('small', null, 'Pray, then log it in Islamify') : null),
-    route ? h('span', { class: 'fl-go' }, 'Do it', icon('right', 14)) : null)));
+const NEXT = { 0: 1, 2: 3, 3: 4, 4: 5 }; // a prayer's time ends when the next one starts (Isha: at Fajr)
+
+/** A button that needs a second tap, for "I did it outside the app" marks (on your honour). */
+function honour(label, onDone) {
+  const b = h('button', { class: 'btn ghost sm' }, label);
+  let armed = false;
+  b.onclick = () => {
+    if (!armed) { armed = true; b.textContent = 'Tap again to confirm'; b.classList.add('armed'); setTimeout(() => { armed = false; b.textContent = label; b.classList.remove('armed'); }, 4000); return; }
+    haptic(15); onDone();
+  };
+  return b;
+}
+
+/** What's due, in order (obligatory prayers, then adhkar before their time runs out, then Qur'an, then hifz),
+ *  each with the way to do it and the way to mark it. */
+function duties(S, redraw) {
+  const tk = todayKey(), yk = addDays(tk, -1);
+  const mark = (fn, msg) => { fn(); toast(msg); setTimeout(redraw, 150); };
+  const step = (n, key, title, sub, acts) => h('div', { class: 'fl-step' + (n === 1 ? ' now' : '') },
+    h('span', { class: 'fl-num' }, n === 1 ? icon('right', 14) : String(n)),
+    h('div', { class: 'grow' }, h('b', null, title), sub ? h('small', null, sub) : null, acts ? h('div', { class: 'fl-acts' }, acts) : null));
+  return h('div', { class: 'fl-steps' }, S.reasons.map(([key, title, route], idx) => {
+    const n = idx + 1;
+    if (key.startsWith('pray:')) {
+      const y = key === 'pray:y5', i = y ? 5 : Number(key.slice(5)), dk = y ? yk : tk;
+      const T = day(dk), end = i === 5 ? (day(addDays(dk, 1)).times[0]) : T.times[NEXT[i]];
+      const late = end > 0 && Date.now() >= end;
+      const name = i === 2 && T.friday ? "Jumu'ah / Dhuhr" : NAMES[i];
+      return step(n, key, title, late ? `Its time has passed: make it up now, then mark it.` : `Pray ${name}, then mark it. Logging is on your honour.`,
+        late ? [h('button', { class: 'btn primary sm', onclick: () => mark(() => setStatus(dk, i, 3), `${NAMES[i]} made up. May Allah accept it`) }, icon('check', 15), 'Made it up')]
+          : [h('button', { class: 'btn primary sm', onclick: () => mark(() => setStatus(dk, i, 1), `${NAMES[i]} logged. May Allah accept it`) }, icon('check', 15), 'Prayed'),
+            h('button', { class: 'btn ghost sm', onclick: () => mark(() => setStatus(dk, i, 2), `${NAMES[i]} in jama'ah. May Allah accept it`) }, "In jama'ah")]);
+    }
+    if (key === 'morning' || key === 'evening') {
+      return step(n, key, title, key === 'morning' ? 'Best before sunrise. Still counts until Dhuhr.' : 'From Asr. Still counts until a third of the night.',
+        [h('a', { class: 'btn primary sm', href: route }, icon('play', 14), 'Start'),
+          honour('Said them already', () => mark(() => native.setDone(tk, key, true), 'Marked. BarakAllahu feek'))]);
+    }
+    if (key === 'quran') {
+      return step(n, key, title, 'Read your daily ayahs. Reading from a mushaf counts too.',
+        [h('a', { class: 'btn primary sm', href: '#/quran' }, icon('book', 14), 'Read'),
+          honour('Read from a mushaf', () => mark(() => native.setDone(tk, 'quran', true), 'Marked. BarakAllahu feek'))]);
+    }
+    if (key === 'hifz') {
+      return step(n, key, title, 'Revise first, then the new lesson, like in the madrasa.',
+        [h('a', { class: 'btn primary sm', href: '#/class/quran' }, icon('mic', 14), 'Start class'),
+          honour('Did it with my teacher', () => mark(() => native.setDone(tk, 'hifz', true), 'Marked. BarakAllahu feek'))]);
+    }
+    return step(n, key, title, key === 'night' ? 'Rest now and wake for Fajr. It opens at Fajr.' : null,
+      route ? [h('a', { class: 'btn primary sm', href: route }, 'Do it')] : null);
+  }));
 }
 
 /** The screen people land on when a locked app is opened. */
-function blockedView(page, S, what) {
+function blockedView(page, S, what, redraw) {
   const name = what === 'protect' ? null : what.startsWith('site:') ? what.slice(5) : (S.names[what] || 'This app');
   const free = !S.reasons.length;
   page.append(
@@ -33,8 +81,8 @@ function blockedView(page, S, what) {
         ? [h('h2', null, 'Islamify is protected'), h('p', null, 'While Focus Lock is on, its settings and uninstall screens stay closed, so it can\'t be switched off on impulse. To change rules or turn it off, ask here. Loosening takes effect after 24 hours.')]
         : free
           ? [h('h2', null, `${name} is unlocked`), h('p', null, 'Your duties are done for now. Alhamdulillah, go ahead and open it again.')]
-          : [h('h2', null, `${name} is locked`), h('p', null, 'Not yet. Finish these first and it opens by itself.')]),
-    what !== 'protect' && !free ? reasonList(S) : null,
+          : [h('h2', null, `${name} is locked`), h('p', null, 'Not yet. Do these in order, mark each one, and it opens by itself.')]),
+    what !== 'protect' && !free ? duties(S, redraw) : null,
     h('a', { class: 'btn ghost block fl-manage', href: '#/focus' }, icon('lock', 18), 'Focus Lock settings'),
     h('p', { class: 'hint' }, '“Indeed, prayer prohibits immorality and wrongdoing.” (29:45)'));
 }
@@ -43,6 +91,8 @@ export default function focusPage(root, sub, what) {
   const page = h('div', { class: 'page focus' });
   root.append(page);
   let draft = null, query = '', showAll = false, timer;
+  const redraw = () => draw();
+  const offB = bus.on('done', redraw), offL = bus.on('log', redraw);
   const off = onNative('resume', () => draw());
   timer = setInterval(() => { if (!document.hidden) draw(true); }, 30000);
 
@@ -50,7 +100,7 @@ export default function focusPage(root, sub, what) {
     const S = native.focusState();
     if (statusOnly && draft) { page.querySelector('.fl-status')?.replaceWith(statusCard(S)); return; }
     page.innerHTML = '';
-    if (sub === 'blocked' && what) return blockedView(page, S, what);
+    if (sub === 'blocked' && what) return blockedView(page, S, what, redraw);
     if (!draft) draft = JSON.parse(JSON.stringify(S.pending || S.cfg));
     if (!S.cfg.on && !draft.apps.length && !S.pending) {
       const installed = new Set(apps().map((a) => a.p));
@@ -99,7 +149,7 @@ export default function focusPage(root, sub, what) {
         h('div', { class: 'fl-hero-ic sm' }, icon(free ? 'unlock' : 'lock', 24)),
         h('div', { class: 'grow' }, h('b', null, free ? 'Unlocked: duties done' : `Locked: ${S.reasons.length} to do`),
           h('small', null, names.slice(0, 4).join(', ') + (names.length > 4 ? ` +${names.length - 4}` : '')))),
-      free ? h('p', { class: 'muted xs' }, 'It locks again when the next prayer comes in.') : reasonList(S));
+      free ? h('p', { class: 'muted xs' }, 'It locks again when the next prayer comes in.') : duties(S, redraw));
   }
 
   function pendingCard(S) {
@@ -237,5 +287,5 @@ export default function focusPage(root, sub, what) {
   }
 
   draw();
-  return () => { off?.(); clearInterval(timer); };
+  return () => { off?.(); offB?.(); offL?.(); clearInterval(timer); };
 }

@@ -22,6 +22,32 @@ export function norm(w) {
     .replace(/[^ا-ي]/g, '');
 }
 
+// ---- Disjoined opening letters (al-huruf al-muqatta'at) ----
+// They're written as one word (الم) but recited by letter name ("alif lam meem"), and recognizers
+// transcribe what they hear: «الف لام ميم», «ألف لام ميم», «الف لا ميم»…
+const MUQ = new Set(['الم', 'المص', 'الر', 'المر', 'كهيعص', 'طه', 'طسم', 'طس', 'يس', 'ص', 'حم', 'عسق', 'ق', 'ن']);
+const LETTER_NAMES = {
+  الف: 'ا', اليف: 'ا', لام: 'ل', لم: 'ل', لا: 'ل', ميم: 'م', مييم: 'م', مم: 'م', صاد: 'ص', صا: 'ص', را: 'ر', ري: 'ر',
+  كاف: 'ك', ها: 'ه', هي: 'ه', يا: 'ي', عين: 'ع', طا: 'ط', سين: 'س', حا: 'ح', قاف: 'ق', نون: 'ن',
+};
+const WHOLE = { طاها: 'طه', ياسين: 'يس', يسين: 'يس', حاميم: 'حم', حميم: 'حم', الفلاميم: 'الم', الفلامميم: 'الم', الفلامرا: 'الر', كافهايا: 'كهيع', قاف: 'ق', نون: 'ن', صاد: 'ص' };
+export const isMuqattaat = (target) => MUQ.has(target[0]) || (target[0] === 'حم' && target[1] === 'عسق');
+
+/** Turn spoken letter names back into the written opening letters: «الف لام ميم ذلك» → «الم ذلك». */
+export function collapseLetters(rec) {
+  const out = [];
+  for (let i = 0; i < rec.length; i++) {
+    const w = rec[i];
+    if (WHOLE[w] && !(w in LETTER_NAMES && rec[i + 1] in LETTER_NAMES)) { out.push(WHOLE[w]); continue; }
+    if (!(w in LETTER_NAMES)) { out.push(w); continue; }
+    let s = '';
+    while (i < rec.length && rec[i] in LETTER_NAMES) s += LETTER_NAMES[rec[i++]];
+    i--;
+    out.push(s.length >= 2 || MUQ.has(s) ? s : w);
+  }
+  return out;
+}
+
 function lev(a, b) {
   if (a === b) return 0;
   const m = a.length, n = b.length;
@@ -41,6 +67,9 @@ export function sim(a, b) {
   return 1 - lev(a, b) / Math.max(a.length, b.length);
 }
 
+/** Spelling-blind form: no alif, و→ا before a final ه (صلوه/صلاه), ي/ى already unified by norm. */
+const spell = (w) => w.replace(/وه$/, 'اه').replace(/ا/g, '');
+
 // Word statuses
 export const S = { PENDING: 0, OK: 1, MISSED: 2, HINT: 3, WRONG: 4, NEAR: 5, FIXED: 6 };
 
@@ -48,6 +77,9 @@ export const S = { PENDING: 0, OK: 1, MISSED: 2, HINT: 3, WRONG: 4, NEAR: 5, FIX
 export function judge(heard, target) {
   if (!heard || !target) return S.WRONG;
   if (heard === target) return S.OK;
+  // Uthmani vs modern spelling: the mushaf often writes the long ā as a small alif (الكتٰب, السمٰوٰت)
+  // or as و (الصلوٰة, الزكوٰة); recognizers write الكتاب, السماوات, الصلاة. Same word, same sound.
+  if (heard.length >= 3 && target.length >= 3 && spell(heard) === spell(target)) return S.OK;
   // The recognizer sometimes adds/drops the conjunction و/ف or the article ال
   const strip = (w) => w.replace(/^(و|ف)(?=..)/, '');
   if (strip(heard) === strip(target) && heard.length > 2 && target.length > 2) return S.NEAR;
@@ -66,7 +98,12 @@ const INS = -0.75, DEL = -1.05;
  * status[j]: S.* ; heard[j]: what was heard in place of word j (for wrong/near words).
  */
 export class Matcher {
-  constructor(target) { this.t = target; this.reset(); }
+  constructor(target) { this.t = target; this.muq = isMuqattaat(target); this.reset(); }
+  /** Heard text → normalized words (spoken opening letters folded back while we're at the surah's first words). */
+  words(text) {
+    const rec = (text || '').split(/\s+/).map(norm).filter(Boolean);
+    return this.muq && this.base < 3 ? collapseLetters(rec) : rec;
+  }
   reset() {
     const n = this.t.length;
     this.committed = new Array(n).fill(S.PENDING);
@@ -117,7 +154,7 @@ export class Matcher {
 
   /** How well a transcript fits from the current position (higher is better). Used to choose between alternatives. */
   score(text) {
-    const rec = (text || '').split(/\s+/).map(norm).filter(Boolean);
+    const rec = this.words(text);
     if (!rec.length) return -1;
     const lookback = Math.min(this.base, 4);
     const { ops } = this.align(rec, this.base - lookback, lookback);
@@ -131,7 +168,7 @@ export class Matcher {
   }
 
   update(text, final) {
-    const rec = (text || '').split(/\s+/).map(norm).filter(Boolean);
+    const rec = this.words(text);
     const st = this.committed.slice(), hd = this.cHeard.slice();
     let pos = this.base;
     this.lastEvent = null;

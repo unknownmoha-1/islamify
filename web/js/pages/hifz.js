@@ -62,6 +62,8 @@ export default async function hifzHome(root) {
 
     page.replaceChildren(
       header('Hifz', { right: h('a', { class: 'icon-btn', href: '#/hifz/setup' }, icon('settings', 20)) }),
+      h('a', { class: 'card cls-row cls-entry', href: '#/class/quran' }, h('div', { class: 'cls-av' }, icon('user', 22)),
+        h('div', { class: 'grow' }, h('b', null, "Today's Qur'an class"), h('small', null, 'Revision, the new lesson and a test, in the madrasa order')), icon('right', 18, 'chev')),
       h('section', { class: 'card hz-hero' },
         h('div', { class: 'ring-wrap gold' }, ring(pct, 96, 8), h('div', { class: 'rw-c' }, h('b', null, Math.round(pct * 100) + '%'), h('small', null, 'of plan'))),
         h('div', { class: 'grow' },

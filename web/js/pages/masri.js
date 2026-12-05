@@ -34,6 +34,20 @@ function newItems(unitId, n, m = getM()) {
   const pool = ALL.filter((x) => !m[x.id] && (!unitId || x.unit === unitId));
   return pool.slice(0, unitId ? n : Math.max(0, n - doneToday));
 }
+/** What today's Arabic class should cover, decided by the tutor (not the learner). */
+export function masriClassPlan() {
+  const m = getM(), today = todayKey(), p = prefs();
+  const unit = UNITS.find((u) => u.items.some((_, i) => !m[`${u.id}:${i}`])) || UNITS[UNITS.length - 1];
+  const learnedToday = ALL.filter((x) => m[x.id]?.added === today).length;
+  const known = learnedIds(m).length;
+  const SCENE = { food: 'cafe', move: 'taxi', shop: 'market', faith: 'mosque', plans: 'phone', family: 'free', daily: 'phone', react: 'free' };
+  return {
+    unit, due: dueItems(m).length, learnedToday, perDay: p.perDay, known, level: level(known),
+    scene: SCENE[unit.id] || 'free', rule: RULES[Math.floor(Date.parse(today) / 864e5) % RULES.length],
+    unitDone: unit.items.every((_, i) => m[`${unit.id}:${i}`]),
+  };
+}
+
 function streak() {
   const l = LS.get('masri:log', {});
   let n = 0;
@@ -151,6 +165,8 @@ export default function masriHome(root) {
     const next = UNITS.find((u) => u.items.some((_, i) => !m[`${u.id}:${i}`])) || UNITS[0];
     page.replaceChildren(
       header('Egyptian Arabic', { sub: 'Masri · speak like Cairo', right: h('button', { class: 'icon-btn', onclick: () => settingsSheet(draw) }, icon('settings', 20)) }),
+      h('a', { class: 'card cls-row cls-entry', href: '#/class/arabic' }, h('div', { class: 'cls-av' }, icon('user', 22)),
+        h('div', { class: 'grow' }, h('b', null, "Today's class with Ustaz Masri"), h('small', null, 'Your tutor picks the lesson and leads you step by step')), icon('right', 18, 'chev')),
       h('section', { class: 'card ms-hero' },
         h('div', { class: 'ms-top' },
           h('div', { class: 'ring-wrap' }, ring(learned / ALL.length, 76, 7), h('div', { class: 'rw-c' }, h('b', null, learned), h('small', null, 'of ' + ALL.length))),

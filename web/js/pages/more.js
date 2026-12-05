@@ -5,6 +5,7 @@ import { qiblaBearing, distanceKm } from '../praytimes.js';
 import { reliabilityCard } from './prayer.js';
 import { applyTheme } from '../theme.js';
 import { makeBackup, restoreBackup, saveBackupFile, pickBackupFile } from '../backup.js';
+import { freshStart } from '../fresh.js';
 
 export default function more(root) {
   const p = profile();
@@ -21,6 +22,7 @@ export default function more(root) {
       h('div', { class: 'grow' }, h('b', null, 'Ask Islamify'), h('small', null, 'AI guide for questions, tafsir & your journey')),
       icon('right', 18, 'chev')),
     h('section', { class: 'menu' },
+      link('#/classes', 'user', 'Classes', 'Your daily Qur\'an and Arabic lessons, teacher-led', 'gold'),
       link('#/focus', 'lock', 'Focus Lock', 'Lock social apps until your duties are done', 'rose'),
       link('#/fasting', 'moon', 'Fasting & Ramadan', 'Suhoor alarms, sunnah fasts, Hijri date', 'gold'),
       link('#/learn', 'book', 'Learn', 'Wudu, salah step by step, 40 Hadith', 'green'),
@@ -234,5 +236,13 @@ export function backupPage(root) {
       }, icon('refresh', 16), 'Restore from file'), msg),
     h('section', { class: 'card' },
       h('h2', null, 'Google backup'),
-      h('p', { class: 'muted xs' }, 'If Google backup is on (Settings → System → Backup), Android also backs up Islamify automatically and restores it when you reinstall or change phone.'))));
+      h('p', { class: 'muted xs' }, 'If Google backup is on (Settings → System → Backup), Android also backs up Islamify automatically and restores it when you reinstall or change phone.')),
+    h('section', { class: 'card' },
+      h('h2', null, 'Fresh start'),
+      h('p', { class: 'muted xs' }, 'Clear your history and progress (past prayer log, missed prayers, adhkar, Qur\'an, hifz, Arabic and chats) and begin again from today. Your name, location, alarms and Focus Lock stay.'),
+      h('button', { class: 'btn ghost', onclick: () => sheet((close) => h('div', { class: 'fl-confirm' },
+        h('h3', null, 'Start fresh from today?'),
+        h('p', { class: 'muted' }, 'This can\'t be undone, unless you saved a backup above first.'),
+        h('button', { class: 'btn danger block', onclick: () => { close(); freshStart(); toast('Fresh start. Bismillah'); location.hash = '#/'; bus.emit('rerender'); } }, 'Clear and start fresh'),
+        h('button', { class: 'btn primary block', onclick: close }, 'Keep my history'))) }, icon('refresh', 16), 'Fresh start…'))));
 }

@@ -957,3 +957,50 @@ details.how[open] summary { margin-bottom: 8px; }
 .fl-today .grow { display: flex; flex-direction: column; min-width: 0; }
 .fl-today small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fl-tasks .chips { justify-content: flex-start; }
+/* Focus Lock: duties in order */
+.fl-steps { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.fl-step { display: flex; gap: 12px; padding: 14px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
+.fl-status .fl-step { background: var(--card2); }
+.fl-step.now { border-color: var(--em); box-shadow: 0 0 0 3px var(--em-soft); }
+.fl-step:not(.now) { opacity: .78; }
+.fl-step .grow { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fl-step small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.fl-num { width: 28px; height: 28px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--card2); color: var(--muted); font-weight: 800; font-size: 13px; border: 1px solid var(--line2); }
+.fl-step.now .fl-num { background: var(--em); color: #fff; border-color: transparent; }
+.fl-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.fl-acts .btn { height: 38px; }
+.btn.armed { border-color: var(--gold); color: var(--gold); }
+
+/* ---------- v7 Classes (teacher-led) ---------- */
+.cls .card + .card, .cls-steps .card + .card { margin-top: 12px; }
+.cls-teacher { display: flex; gap: 12px; align-items: flex-start; background: linear-gradient(135deg, var(--gold-soft), var(--card) 70%); border-color: var(--gold2); }
+.cls-teacher .grow { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cls-teacher small { color: var(--gold); font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.cls-teacher p { margin: 0; line-height: 1.55; color: var(--muted); }
+.cls-teacher .cls-say { color: var(--text); font-weight: 650; }
+.cls-hear { align-self: flex-start; }
+.cls-av { width: 44px; height: 44px; border-radius: 15px; display: grid; place-items: center; flex: none; color: #fff; background: linear-gradient(135deg, #C9A24E, #8E6A22); }
+.cls-av.sm { width: 36px; height: 36px; border-radius: 12px; }
+.cls-steps { margin-top: 14px; }
+.cls-step { transition: opacity .2s; }
+.cls-step:not(.now):not(.done) { opacity: .6; }
+.cls-step.now { border-color: var(--em); box-shadow: 0 0 0 3px var(--em-soft); }
+.cls-step.done .cls-head b { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line2); }
+.cls-head { display: flex; align-items: center; gap: 12px; }
+.cls-head b { min-width: 0; }
+.cls-num { width: 28px; height: 28px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--card2); border: 1px solid var(--line2); font-weight: 800; font-size: 13px; color: var(--muted); }
+.cls-step.now .cls-num { background: var(--em); color: #fff; border-color: transparent; }
+.cls-step.done .cls-num { background: var(--em-soft); color: var(--em); border-color: transparent; }
+.cls-note { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--card2); line-height: 1.6; }
+.cls-ex { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; color: var(--muted); font-size: 13.5px; }
+.cls-ex .arabic { color: var(--text); font-size: 17px; }
+.cls-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cls-row { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
+.cls-row .grow, .cls-row-mini .grow { display: flex; flex-direction: column; min-width: 0; }
+.cls-row small, .cls-row-mini small { color: var(--muted); }
+.cls-today-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.cls-row-mini { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); text-decoration: none; color: inherit; }
+.cls-row-mini:first-of-type { border-top: 0; }
+.cls-row-mini.done .cls-av { background: var(--em-soft); color: var(--em); }
+.cls-return { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 8px 14px; border-radius: 14px; background: var(--em-soft); color: var(--em); font-weight: 800; font-size: 13.5px; text-decoration: none; border: 1px solid rgba(43,184,132,.35); }
+.cls-entry { margin-bottom: 14px; border-color: var(--gold2); background: linear-gradient(135deg, var(--gold-soft), var(--card) 70%); }

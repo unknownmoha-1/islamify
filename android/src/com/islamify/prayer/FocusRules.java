@@ -81,17 +81,34 @@ final class FocusRules {
             }
         }
         if (!beforeFajr) {
-            if (c.tasks.contains("morning") && !today.done.contains("morning")) r.add(new String[]{"morning", "Morning adhkar", "#/adhkar/morning"});
+            // Adhkar only while their time is still open (the later, still-acceptable limits):
+            // morning from Fajr until Dhuhr; evening from Asr until a third of the night has passed.
+            if (c.tasks.contains("morning") && !today.done.contains("morning") && morningOpen(now, minuteOfDay, today))
+                r.add(new String[]{"morning", "Morning adhkar", "#/adhkar/morning"});
+            if (c.tasks.contains("evening") && !today.done.contains("evening") && eveningOpen(now, minuteOfDay, today))
+                r.add(new String[]{"evening", "Evening adhkar", "#/adhkar/evening"});
             if (c.tasks.contains("quran") && !today.done.contains("quran")) r.add(new String[]{"quran", "Today's Qur'an goal", "#/quran"});
             if (c.tasks.contains("hifz") && !today.done.contains("hifz")) r.add(new String[]{"hifz", "Today's hifz session", "#/hifz"});
-            boolean afterAsr = today.t[3] > 0 ? now >= today.t[3] : minuteOfDay >= 16 * 60;
-            if (afterAsr && c.tasks.contains("evening") && !today.done.contains("evening")) r.add(new String[]{"evening", "Evening adhkar", "#/adhkar/evening"});
         }
         if (c.night) {
             boolean inNight = c.nightFrom >= 720 ? (minuteOfDay >= c.nightFrom || beforeFajr) : (minuteOfDay >= c.nightFrom && beforeFajr);
             if (inNight) r.add(new String[]{"night", String.format(Locale.US, "Night lock (from %02d:%02d until Fajr)", c.nightFrom / 60, c.nightFrom % 60), ""});
         }
         return r;
+    }
+
+    static boolean morningOpen(long now, int minuteOfDay, Day d) {
+        if (d.t[0] > 0 && d.t[2] > 0) return now >= d.t[0] && now < d.t[2];
+        return minuteOfDay >= 4 * 60 && minuteOfDay < 12 * 60;
+    }
+
+    /** Evening adhkar: from Asr until a third of the night (Maghrib → next Fajr) has passed. */
+    static boolean eveningOpen(long now, int minuteOfDay, Day d) {
+        if (d.t[3] > 0 && d.t[4] > 0 && d.t[0] > 0) {
+            long night = d.t[0] + 86_400_000L - d.t[4];
+            return now >= d.t[3] && now < d.t[4] + night / 3;
+        }
+        return minuteOfDay >= 16 * 60 && minuteOfDay < 22 * 60;
     }
 
     // ---------- websites ----------

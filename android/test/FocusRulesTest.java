@@ -46,7 +46,22 @@ public class FocusRulesTest {
         ok(k.isEmpty(), "evening adhkar not required by default");
         c.tasks.add("evening"); c.tasks.add("hifz");
         k = keys(FocusRules.reasons(c, D + 16 * H, 960, day(D, "101100", "morning", "quran"), null));
-        ok(k.equals(List.of("hifz", "evening")), "evening after asr + hifz: " + k);
+        ok(k.equals(List.of("evening", "hifz")), "evening (time-bound) before hifz: " + k);
+
+        // --- adhkar windows: morning Fajr→Dhuhr, evening Asr→⅓ of the night (here 21:53) ---
+        k = keys(FocusRules.reasons(c, D + 13 * H, 780, day(D, "101000", "quran", "hifz"), null));
+        ok(!k.contains("morning"), "morning adhkar not required after Dhuhr: " + k);
+        k = keys(FocusRules.reasons(c, D + 12 * H + 29 * M, 749, day(D, "100000", "quran", "hifz"), null));
+        ok(k.contains("morning"), "morning adhkar still required just before Dhuhr: " + k);
+        k = keys(FocusRules.reasons(c, D + 21 * H, 1260, day(D, "101111", "quran", "hifz"), null));
+        ok(k.equals(List.of("evening")), "evening adhkar still open at 21:00: " + k);
+        k = keys(FocusRules.reasons(c, D + 22 * H, 1320, day(D, "101111", "quran", "hifz"), null));
+        ok(k.isEmpty(), "evening adhkar window closed at 22:00: " + k);
+        // order: obligatory prayers first, then expiring adhkar, then Qur'an, then hifz
+        k = keys(FocusRules.reasons(c, D + 16 * H, 960, day(D, "000000"), null));
+        ok(k.equals(List.of("pray:0", "pray:2", "pray:3", "evening", "quran", "hifz")), "islamic order: " + k);
+        k = keys(FocusRules.reasons(c, D + 6 * H, 360, day(D, "000000"), day(Y, "111111")));
+        ok(k.equals(List.of("pray:0", "morning", "quran", "hifz")), "morning order: " + k);
         k = keys(FocusRules.reasons(c, D + 15 * H, 900, day(D, "101000", "morning", "quran", "hifz"), null));
         ok(k.isEmpty(), "evening not due before asr: " + k);
 

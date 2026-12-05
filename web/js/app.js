@@ -17,6 +17,8 @@ import mosquePage, { checkIn } from './pages/mosque.js';
 import memorizeHome, { memorizeSession } from './pages/memorize.js';
 import masriHome, { masriRules, masriUnit, masriDialog, masriSession, masriTutor } from './pages/masri.js';
 import focusPage from './pages/focus.js';
+import { freshStartOnce } from './fresh.js';
+import classPage, { schoolPage, classReturnBar } from './pages/classes.js';
 import { todayKey } from './store.js';
 import { syncFastDays } from './fasting.js';
 import { autoBackup } from './backup.js';
@@ -58,6 +60,8 @@ const ROUTES = [
   [/^\/masri\/(today|learn|practice)(?:\/(\w+))?$/, masriSession, 'more', 'immersive'],
   [/^\/masri\/tutor\/(\w+)$/, masriTutor, 'more', 'immersive'],
   [/^\/focus(?:\/(blocked)\/([\w.:-]+))?$/, focusPage, 'more'],
+  [/^\/classes$/, schoolPage, 'more'],
+  [/^\/class\/(quran|arabic)$/, classPage, 'more'],
 ];
 
 const TABS = [
@@ -92,6 +96,10 @@ async function render() {
     const res = await route[1](view, ...m.slice(1));
     if (id !== renderId) { if (typeof res === 'function') res(); return; }
     cleanup = typeof res === 'function' ? res : null;
+    // While a class is in progress, other (non-immersive) pages offer a way back to it.
+    const back = !route[3] && classReturnBar(path);
+    const pg = back && view.querySelector('.page');
+    if (pg) { const top = pg.querySelector(':scope > .topbar'); top ? top.after(back) : pg.prepend(back); }
   } catch (e) {
     console.error(e);
     view.append(h('div', { class: 'page' }, h('div', { class: 'card' }, h('h2', null, 'Something went wrong'), h('p', { class: 'muted xs' }, String(e?.message || e)),
@@ -115,6 +123,13 @@ onNative('update', (d) => {
   else setTimeout(() => native.reload(), 1800);
 });
 onNative('apkUpdate', (d) => LS.set('apkUpdate', d));
+// The app-install banner disappears as soon as the installed app is current.
+{
+  const apk = LS.get('apkUpdate', null), have = native.info().nativeVersion || 0;
+  if (apk && (!isNative || apk.version <= have)) LS.set('apkUpdate', null);
+}
+// One-time fresh start the user asked for (history and progress cleared, settings kept)
+if (profile().onboarded && freshStartOnce()) { setTimeout(() => { bus.emit('rerender'); toast('Fresh start: your history is cleared. Bismillah, a new beginning', 4500); }, 300); }
 // Follow the user when they travel: quietly re-check location (max every 3 hours)
 function followLocation() {
   if (!profile().onboarded || Date.now() - LS.get('loc:checked', 0) < 3 * 3600e3) return;

@@ -10,6 +10,7 @@ import { getH, todaySession, stats as hifzStats } from '../hifz-core.js';
 import { readToday } from '../quran-data.js';
 import { isFastDay, isRamadan, sunnahFor, togglePlan, logFast, fastLog, ramadanInfo, hijriLabel, syncFastDays } from '../fasting.js';
 import { reportCard } from '../report.js';
+import { CLASSES, classProgress } from './classes.js';
 
 export function statusSheet(key, i, d, after) {
   if (!canLog(key, i)) {
@@ -269,8 +270,9 @@ export default function today(root) {
 
   const apk = LS.get('apkUpdate', null);
   const apkBanner = apk && apk.version > (native.info().nativeVersion || 0)
-    ? h('section', { class: 'card banner' }, h('b', null, 'New app version available'), h('p', { class: 'muted' }, 'A one-time install adds new phone features.'),
-      h('button', { class: 'btn primary sm', onclick: () => native.openUrl(apk.url) }, icon('download', 16), 'Download'))
+    ? h('section', { class: 'card banner' }, h('b', null, `Install Islamify ${apk.version}.0`),
+      h('p', { class: 'muted' }, 'Islamify updates itself, but this version also changes the phone side (alarms, Focus Lock), which needs a one-time install over the current app. Your data stays. This message goes away once it\'s installed.'),
+      h('button', { class: 'btn primary sm', onclick: () => native.openUrl(apk.url) }, icon('download', 16), 'Download & install'))
     : null;
 
   // Focus Lock: what still stands between you and your locked apps
@@ -285,7 +287,22 @@ export default function today(root) {
     }
   } catch { /* lock unavailable */ }
 
-  root.append(h('div', { class: 'page today' }, hero, h('div', { class: 'stack' }, apkBanner, movedBanner, focusCard, coach, mosqueCard(), pathCard, streaks, report, reminder)));
+  // Today's classes (filled in once the lesson plans are worked out)
+  const classCard = h('section', { class: 'card cls-today' },
+    h('div', { class: 'cls-today-head' }, h('b', null, 'Today\'s classes'), h('a', { class: 'link', href: '#/classes' }, 'Timetable')));
+  (async () => {
+    for (const [k, C] of Object.entries(CLASSES)) {
+      try {
+        const p = await classProgress(k);
+        classCard.append(h('a', { class: 'cls-row-mini' + (p.finished ? ' done' : ''), href: `#/class/${k}` },
+          h('span', { class: 'cls-av sm' }, icon(p.finished ? 'check' : C.icon, 18)),
+          h('span', { class: 'grow' }, h('b', null, C.title), h('small', null, p.finished ? 'Done today. BarakAllahu feek' : p.done ? `${p.done} of ${p.total} steps · continue` : `${p.total} short step${p.total === 1 ? '' : 's'} · your teacher leads`)),
+          icon('right', 16, 'chev')));
+      } catch (e) { console.error(e); }
+    }
+  })();
+
+  root.append(h('div', { class: 'page today' }, hero, h('div', { class: 'stack' }, apkBanner, movedBanner, focusCard, coach, classCard, mosqueCard(), pathCard, streaks, report, reminder)));
 
   function rerender() { bus.emit('rerender'); }
   const off1 = onNative('log', rerender);

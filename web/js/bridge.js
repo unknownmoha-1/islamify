@@ -78,8 +78,21 @@ export const native = {
     if (A && A.focusState) return JSON.parse(A.focusState());
     const m = LS.get('focus:mock', { cfg: { on: false, prayers: true, night: false, sites: true, nightFrom: 1380, apps: [], tasks: ['morning', 'quran'] }, pending: null, pendingAt: 0 });
     if (m.pendingAt && Date.now() >= m.pendingAt) { m.cfg = m.pending; m.pending = null; m.pendingAt = 0; LS.set('focus:mock', m); }
-    const tk = new Date().toISOString().slice(0, 10), done = this.getDone(tk, 1)[tk] || {};
-    const reasons = !m.cfg.on ? [] : m.cfg.tasks.filter((t) => !done[t] && t !== 'evening').map((t) => [t, { morning: 'Morning adhkar', quran: "Today's Qur'an goal", hifz: "Today's hifz session" }[t], { morning: '#/adhkar/morning', quran: '#/quran', hifz: '#/hifz' }[t]]);
+    // Mirror of FocusRules.reasons (prayers, adhkar windows, order) for the browser preview.
+    const d = new Date(), tk = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const done = this.getDone(tk, 1)[tk] || {}, log = this.getLog(tk, 1)[tk] || [], t = this.getTimes(tk).times, now = Date.now();
+    const reasons = [];
+    if (m.cfg.on) {
+      const N = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'], prayed = (v) => [1, 2, 3, 5, 6].includes(v);
+      if (m.cfg.prayers) for (const i of [0, 2, 3, 4, 5]) if (t[i] > 0 && now >= t[i] && !prayed(log[i])) reasons.push(['pray:' + i, (log[i] === 4 ? 'Make up ' : 'Pray ') + N[i], '#/prayer']);
+      if (t[0] > 0 && now >= t[0]) {
+        const has = (k) => m.cfg.tasks.includes(k) && !done[k];
+        if (has('morning') && now < t[2]) reasons.push(['morning', 'Morning adhkar', '#/adhkar/morning']);
+        if (has('evening') && now >= t[3] && now < t[4] + (t[0] + 864e5 - t[4]) / 3) reasons.push(['evening', 'Evening adhkar', '#/adhkar/evening']);
+        if (has('quran')) reasons.push(['quran', "Today's Qur'an goal", '#/quran']);
+        if (has('hifz')) reasons.push(['hifz', "Today's hifz session", '#/hifz']);
+      }
+    }
     return { ...m, reasons, service: !!LS.get('focus:mockService', false), sdk: 34, names: LS.get('focus:names', {}), web: !A };
   },
   focusRequest(cfg) {
