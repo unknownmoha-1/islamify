@@ -1,6 +1,6 @@
 # Builds dist\Islamify.apk directly with the Android SDK tools (no Gradle needed).
 # Bundles ..\web as the offline copy of the app (live updates replace it later).
-param([int]$VersionCode = 5, [string]$VersionName = "5.0")
+param([int]$VersionCode = 6, [string]$VersionName = "6.0")
 $ErrorActionPreference = "Continue"
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 $bt = "$sdk\build-tools\36.0.0"

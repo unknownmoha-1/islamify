@@ -16,6 +16,7 @@ import learnHome, { learnTopic } from './pages/learn.js';
 import mosquePage, { checkIn } from './pages/mosque.js';
 import memorizeHome, { memorizeSession } from './pages/memorize.js';
 import masriHome, { masriRules, masriUnit, masriDialog, masriSession, masriTutor } from './pages/masri.js';
+import focusPage from './pages/focus.js';
 import { todayKey } from './store.js';
 import { syncFastDays } from './fasting.js';
 import { autoBackup } from './backup.js';
@@ -56,6 +57,7 @@ const ROUTES = [
   [/^\/masri\/dialog\/(\w+)$/, masriDialog, 'more'],
   [/^\/masri\/(today|learn|practice)(?:\/(\w+))?$/, masriSession, 'more', 'immersive'],
   [/^\/masri\/tutor\/(\w+)$/, masriTutor, 'more', 'immersive'],
+  [/^\/focus(?:\/(blocked)\/([\w.:-]+))?$/, focusPage, 'more'],
 ];
 
 const TABS = [

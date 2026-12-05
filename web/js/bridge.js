@@ -73,6 +73,40 @@ export const native = {
     else LS.update('nat:done', {}, (all) => { all[date] = { ...(all[date] || {}), [key]: v }; if (!v) delete all[date][key]; return all; });
     bus.emit('done');
   },
+  // ---------- Focus Lock (enforced natively; the browser keeps a stand-in so the screens can be previewed) ----------
+  focusState() {
+    if (A && A.focusState) return JSON.parse(A.focusState());
+    const m = LS.get('focus:mock', { cfg: { on: false, prayers: true, night: false, sites: true, nightFrom: 1380, apps: [], tasks: ['morning', 'quran'] }, pending: null, pendingAt: 0 });
+    if (m.pendingAt && Date.now() >= m.pendingAt) { m.cfg = m.pending; m.pending = null; m.pendingAt = 0; LS.set('focus:mock', m); }
+    const tk = new Date().toISOString().slice(0, 10), done = this.getDone(tk, 1)[tk] || {};
+    const reasons = !m.cfg.on ? [] : m.cfg.tasks.filter((t) => !done[t] && t !== 'evening').map((t) => [t, { morning: 'Morning adhkar', quran: "Today's Qur'an goal", hifz: "Today's hifz session" }[t], { morning: '#/adhkar/morning', quran: '#/quran', hifz: '#/hifz' }[t]]);
+    return { ...m, reasons, service: !!LS.get('focus:mockService', false), sdk: 34, names: LS.get('focus:names', {}), web: !A };
+  },
+  focusRequest(cfg) {
+    if (A && A.focusRequest) return JSON.parse(A.focusRequest(JSON.stringify(cfg)));
+    const m = this.focusState(); const cur = m.cfg;
+    if (cfg.on && !cfg.apps.length) cfg = { ...cfg, on: false };
+    const key = (c) => [c.on, c.prayers, c.night, c.sites, [...c.apps].sort(), [...c.tasks].sort(), c.night ? c.nightFrom : -1].join('|');
+    const ord = (x) => ((x - 720) % 1440 + 1440) % 1440;
+    let now = cfg, pending = null;
+    if (cur.on) {
+      const s = { on: true, prayers: cur.prayers || cfg.prayers, sites: cur.sites || cfg.sites, night: cur.night || cfg.night,
+        apps: [...new Set([...cur.apps, ...cfg.apps])], tasks: [...new Set([...cur.tasks, ...cfg.tasks])],
+        nightFrom: cur.night && cfg.night ? (ord(cur.nightFrom) <= ord(cfg.nightFrom) ? cur.nightFrom : cfg.nightFrom) : (cur.night ? cur.nightFrom : cfg.nightFrom) };
+      if (key(s) !== key(cfg)) { now = s; pending = cfg; }
+    }
+    const at = pending ? Date.now() + 864e5 : 0;
+    LS.set('focus:mock', { cfg: now, pending, pendingAt: at });
+    return { pending: !!pending, at };
+  },
+  focusCancel() { if (A && A.focusCancel) A.focusCancel(); else LS.update('focus:mock', {}, (m) => ({ ...m, pending: null, pendingAt: 0 })); },
+  focusNames(map) { if (A && A.focusNames) A.focusNames(JSON.stringify(map)); else LS.set('focus:names', map); },
+  hasFocus() { return !A || !!A.focusState; },
+  listApps() {
+    if (A && A.listApps) return JSON.parse(A.listApps());
+    return [['com.android.chrome', 'Chrome'], ['com.facebook.katana', 'Facebook'], ['com.instagram.android', 'Instagram'], ['com.snapchat.android', 'Snapchat'],
+      ['org.telegram.messenger', 'Telegram'], ['com.zhiliaoapp.musically', 'TikTok'], ['com.whatsapp', 'WhatsApp'], ['com.twitter.android', 'X'], ['com.google.android.youtube', 'YouTube']].map(([p, n]) => ({ p, n, i: '' }));
+  },
   requestLocation() {
     if (A) return A.requestLocation();
     if (!navigator.geolocation) return window.__native('location', { error: 'unavailable' });

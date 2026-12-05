@@ -454,7 +454,9 @@ public class MainActivity extends Activity {
 
     void openSystem(String which) {
         Intent i;
+        FocusService.settingsGraceUntil = System.currentTimeMillis() + 60_000;
         switch (which == null ? "" : which) {
+            case "accessibility": i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS); break;
             case "battery": i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri()); break;
             case "exact": i = new Intent(Build.VERSION.SDK_INT >= 31 ? Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM : Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri()); break;
             case "fullscreen": i = new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", pkgUri()); break;
@@ -470,6 +472,7 @@ public class MainActivity extends Activity {
     }
 
     void requestPerm(String which) {
+        FocusService.settingsGraceUntil = System.currentTimeMillis() + 60_000;
         if ("notifications".equals(which)) {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_GENERAL);

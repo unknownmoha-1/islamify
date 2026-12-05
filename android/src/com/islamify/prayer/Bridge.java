@@ -75,6 +75,7 @@ final class Bridge {
     @JavascriptInterface
     public void setLog(String date, int idx, int status) {
         Prefs.setLog(p, date, idx, status);
+        Focus.version++;
         Notif.cancel(a, Notif.checkId(idx));
         Notif.cancel(a, Notif.prayerId(idx));
         Scheduler.scheduleAll(a);
@@ -99,6 +100,7 @@ final class Bridge {
     @JavascriptInterface
     public void setDone(String date, String key, boolean v) {
         Prefs.setDone(p, date, key, v);
+        Focus.version++;
         if (v) Notif.cancel(a, Notif.habitId(key));
         Scheduler.scheduleAll(a);
     }
@@ -185,6 +187,11 @@ final class Bridge {
     @JavascriptInterface public void pickAlarmSound(String kind) { a.runOnUiThread(() -> a.pickAlarmSound(kind)); }
     @JavascriptInterface public String alarmSoundName(String kind) { return a.soundName(kind == null ? "prayer" : kind); }
     @JavascriptInterface public void refreshLocation() { a.runOnUiThread(a::refreshLocation); }
+    @JavascriptInterface public String focusState() { return Focus.state(a); }
+    @JavascriptInterface public String focusRequest(String json) { return Focus.request(a, json).toString(); }
+    @JavascriptInterface public void focusCancel() { Focus.cancelPending(a); }
+    @JavascriptInterface public void focusNames(String json) { Focus.saveNames(a, json); }
+    @JavascriptInterface public String listApps() { return Focus.apps(a); }
     @JavascriptInterface public void updateWidget() { Widget.refresh(a); }
 
     // ---- v4 ----

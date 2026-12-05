@@ -1,8 +1,8 @@
 {
-  "version": 7,
+  "version": 8,
   "base": "https://unknownmoha-1.github.io/islamify/",
-  "notes": "Islamify 5.0: Learn Egyptian Arabic — 171 everyday phrases with an Egyptian voice, listen & speak quizzes with spaced review, dialogues, Fusha→Masri rules, an AI speaking tutor, and phone voice fallback",
-  "apkVersion": 5,
+  "notes": "Islamify 6.0: Focus Lock. Social apps stay locked until your prayers and daily tasks are done, loosening waits 24 hours, and Islamify protects itself from being switched off on impulse",
+  "apkVersion": 6,
   "apkPath": "apk/Islamify.apk",
   "minNative": 2
 }

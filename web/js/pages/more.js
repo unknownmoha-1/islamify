@@ -21,6 +21,7 @@ export default function more(root) {
       h('div', { class: 'grow' }, h('b', null, 'Ask Islamify'), h('small', null, 'AI guide for questions, tafsir & your journey')),
       icon('right', 18, 'chev')),
     h('section', { class: 'menu' },
+      link('#/focus', 'lock', 'Focus Lock', 'Lock social apps until your duties are done', 'rose'),
       link('#/fasting', 'moon', 'Fasting & Ramadan', 'Suhoor alarms, sunnah fasts, Hijri date', 'gold'),
       link('#/learn', 'book', 'Learn', 'Wudu, salah step by step, 40 Hadith', 'green'),
       link('#/memorize', 'brain', 'Memorize', 'Adhkar, duas and hadith by heart', 'violet'),

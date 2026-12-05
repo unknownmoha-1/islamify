@@ -273,7 +273,19 @@ export default function today(root) {
       h('button', { class: 'btn primary sm', onclick: () => native.openUrl(apk.url) }, icon('download', 16), 'Download'))
     : null;
 
-  root.append(h('div', { class: 'page today' }, hero, h('div', { class: 'stack' }, apkBanner, movedBanner, coach, mosqueCard(), pathCard, streaks, report, reminder)));
+  // Focus Lock: what still stands between you and your locked apps
+  let focusCard = null;
+  try {
+    const F = native.hasFocus() ? native.focusState() : null;
+    if (F && F.cfg.on && F.reasons.length) {
+      focusCard = h('a', { class: 'card fl-today', href: '#/focus' },
+        h('span', { class: 'fl-hero-ic sm' }, icon('lock', 20)),
+        h('span', { class: 'grow' }, h('b', null, `Apps locked: ${F.reasons.length} to do`), h('small', null, F.reasons.map((r) => r[1]).join(' · '))),
+        icon('right', 18, 'chev'));
+    }
+  } catch { /* lock unavailable */ }
+
+  root.append(h('div', { class: 'page today' }, hero, h('div', { class: 'stack' }, apkBanner, movedBanner, focusCard, coach, mosqueCard(), pathCard, streaks, report, reminder)));
 
   function rerender() { bus.emit('rerender'); }
   const off1 = onNative('log', rerender);
