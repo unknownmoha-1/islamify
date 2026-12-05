@@ -1,8 +1,8 @@
 {
-  "version": 10,
+  "version": 11,
   "base": "https://unknownmoha-1.github.io/islamify/",
-  "notes": "Islamify 8.0: Focus Lock no longer blocks Islamify from updating itself (uninstall stays blocked)",
-  "apkVersion": 8,
+  "notes": "Islamify 9.0: night lock switched off (turn it on for the nights you want it)",
+  "apkVersion": 9,
   "apkPath": "apk/Islamify.apk",
   "minNative": 2
 }

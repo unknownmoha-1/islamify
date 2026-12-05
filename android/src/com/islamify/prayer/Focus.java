@@ -65,6 +65,16 @@ final class Focus {
             p.edit().putString(K_CFG, p.getString(K_PENDING, "")).remove(K_PENDING).remove(K_AT).apply();
             version++;
         }
+        // One-time, asked for by the user on 6 Dec 2026: switch the night lock off (they'll turn it on per night when they want it).
+        if (!p.getBoolean("fix:nightOff1", false)) {
+            SharedPreferences.Editor e = p.edit().putBoolean("fix:nightOff1", true);
+            FocusRules.Cfg c = parse(p.getString(K_CFG, ""));
+            if (c.night) { c.night = false; e.putString(K_CFG, toJson(c).toString()); }
+            String pend = p.getString(K_PENDING, "");
+            if (!pend.isEmpty()) { FocusRules.Cfg q = parse(pend); q.night = false; e.putString(K_PENDING, toJson(q).toString()); }
+            e.apply();
+            version++;
+        }
         return parse(p.getString(K_CFG, ""));
     }
 
