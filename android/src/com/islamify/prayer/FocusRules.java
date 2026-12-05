@@ -97,6 +97,11 @@ final class FocusRules {
         return r;
     }
 
+    /** Installer screen (lower-cased text) that mentions Islamify: block removal, allow installing an update. */
+    static boolean installerBlocked(String text) {
+        return text.contains("ninstall") || text.contains("clear storage") || text.contains("clear data") || text.contains("force stop") || text.contains("disable");
+    }
+
     static boolean morningOpen(long now, int minuteOfDay, Day d) {
         if (d.t[0] > 0 && d.t[2] > 0) return now >= d.t[0] && now < d.t[2];
         return minuteOfDay >= 4 * 60 && minuteOfDay < 12 * 60;

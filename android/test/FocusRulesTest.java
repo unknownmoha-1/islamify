@@ -130,6 +130,12 @@ public class FocusRulesTest {
         ok(!FocusRules.blockedSite("notinstagram.com", s), "lookalike host");
         ok(FocusRules.blockedSite("https://youtu.be/abc", s), "youtu.be");
 
+        ok(!FocusRules.installerBlocked("islamify do you want to update this app? cancel update"), "installer update allowed");
+        ok(!FocusRules.installerBlocked("islamify do you want to install an update to this existing app? install"), "older installer wording allowed");
+        ok(!FocusRules.installerBlocked("islamify installing… app installed open done"), "installing/installed allowed");
+        ok(FocusRules.installerBlocked("islamify do you want to uninstall this app? ok"), "uninstall blocked");
+        ok(FocusRules.installerBlocked("islamify uninstall open"), "store page with uninstall blocked");
+
         System.out.println((n - fails) + "/" + n + " passed");
         if (fails > 0) System.exit(1);
     }

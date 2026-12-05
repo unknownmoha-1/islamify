@@ -1,8 +1,8 @@
 {
-  "version": 9,
+  "version": 10,
   "base": "https://unknownmoha-1.github.io/islamify/",
-  "notes": "Islamify 7.0: daily Qur'an and Arabic classes led by your teacher, an ordered duty list in Focus Lock (adhkar stop counting once their time passes), better recitation listening for Alif Lam Mim and Uthmani spellings, and a fresh start",
-  "apkVersion": 7,
+  "notes": "Islamify 8.0: Focus Lock no longer blocks Islamify from updating itself (uninstall stays blocked)",
+  "apkVersion": 8,
   "apkPath": "apk/Islamify.apk",
   "minNative": 2
 }

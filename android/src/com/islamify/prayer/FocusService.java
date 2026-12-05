@@ -106,6 +106,8 @@ public class FocusService extends AccessibilityService {
             lastScan = now;
             String text = screenText(getRootInActiveWindow());
             if (text.contains("islamify")) {
+                // Installers: updating Islamify is fine (same signing key, the lock survives); only removing it is blocked.
+                if (INSTALLERS.contains(pkg)) { if (FocusRules.installerBlocked(text)) kick("protect", true); return; }
                 boolean grace = System.currentTimeMillis() < settingsGraceUntil;
                 if (!grace || dangerous(text)) kick("protect", true);
             }
